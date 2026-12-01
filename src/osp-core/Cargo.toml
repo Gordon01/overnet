@@ -6,3 +6,6 @@ edition.workspace = true
 [features]
 default = []
 rm1 = []
+
+[dependencies]
+minicbor = { version = "2", features = ["derive", "std"] }

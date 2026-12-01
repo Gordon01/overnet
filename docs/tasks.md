@@ -48,7 +48,7 @@ Finish the transport-independent, sans-IO OSP core (§6.3, §6.5, §6.9). The cu
 - [x] Anti-replay window over per-session packet numbers.
 - [x] Keepalive, drain and rekey timers driven by an injected clock (no I/O, no wall clock).
 - [x] Resumption ticket and RM0 (session resumes, streams reset); RM1 behind a feature flag pending O20.
-- [ ] Canonical CBOR encoding for signed structures and OSP frames using `minicbor`, per O15.
+- [x] Canonical CBOR encoding for signed structures and OSP frames using `minicbor`, per O15.
 - [x] Property tests for fail-closed (R13), no-downgrade (R14) and no-charge (R15) invariants.
 - [ ] Fuzz the frame decoder (deferred with wire encoding).
 

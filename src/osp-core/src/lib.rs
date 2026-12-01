@@ -6,6 +6,7 @@
 //! is performed here.
 
 mod auth;
+pub mod cbor;
 mod config;
 mod frame;
 mod negotiation;
