@@ -4,7 +4,7 @@
 |---|---|
 | Status | Draft for review (architecture, specs and plan only) |
 | Scope | Architecture and specification. This document does not authorize deployment or use of funds. |
-| Related | [RFC 0002](0002-osp-transport-selection.md): OSP transport selection (DR-1); [glossary](glossary.md) |
+| Related | [RFC 0002](0002-osp-transport-selection.md): OSP transport selection (DR-1); [glossary](glossary.md); [implementation tasks](../tasks.md) |
 | Repository state | Rust workspace with an `osp-core` crate. The crate contains transport-independent OSP frame and session types; pools, payments, transports and daemon integration remain proposed. |
 
 ## 0. How to read this document
