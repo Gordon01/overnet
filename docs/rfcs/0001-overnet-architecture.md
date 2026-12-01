@@ -4,6 +4,7 @@
 |---|---|
 | Status | Draft for review (architecture, specs and plan only) |
 | Scope | Architecture and specification. This document does not authorize deployment or use of funds. |
+| Related | [RFC 0002](0002-osp-transport-selection.md): OSP transport selection (DR-1); [glossary](glossary.md) |
 | Repository state | Rust workspace with an `osp-core` crate. The crate contains transport-independent OSP frame and session types; pools, payments, transports and daemon integration remain proposed. |
 
 ## 0. How to read this document
@@ -20,7 +21,7 @@ Every statement is tagged so reviewers can tell what is binding from what is a p
 
 Evidence tags: **[V]** checked against a source or computation for this RFC; **[K]** background knowledge, not re-verified; **[U]** unverified, needs a spike (§11).
 
-The main unresolved decisions are the A/B transport choice (DR-1, §6.10), the chain and treasury custody (O1–O2), bond and observer parameters (O6, O16), and evaluation budgets (O22).
+The main unresolved decisions are the A/B transport choice (DR-1, [RFC 0002](0002-osp-transport-selection.md)), the chain and treasury custody (O1–O2), bond and observer parameters (O6, O16), and evaluation budgets (O22).
 
 ## 1. Summary and non-goals
 
@@ -65,10 +66,10 @@ The requirements below capture the brief and subsequent review constraints. A1 r
 | R10 | A NixOS module comes **later**; only its boundary is specified now (§12). |
 | R11 | A **new custom client↔exit communication protocol**, "future proof" against national blocking (e.g. Iran, Russia, China). Interpreted per the coordinator's constraints: client-to-exit portion only; design only; transport-independent packet/session semantics kept separate from the underlying transports; **no guaranteed connectivity**; **no custom cryptography**. Two real alternatives, A (OSP over a standard secure transport) and B (a new packet/transport design over an established secure channel), are compared and not pre-selected (§6.4, review direction). |
 | R12 | This phase delivers architecture, specs and a plan only. |
-| R13 | **No fail-open.** No failure of transport, handshake, version, authentication or manifest verification may lead to unencrypted, unauthenticated or direct (non-tunnelled) traffic (review direction; §6.4.4). |
-| R14 | **No downgrade.** A peer or on-path party cannot cause a weaker wire profile, channel version, OSP version or security level than the client's declared minimum (review direction; §6.4.4). |
-| R15 | **No new charge.** Failed handshakes, retries, transport switches, resumption and exit failover never create a payment or consume entitlement; payment happens only on an explicit user action (review direction; §6.4.4, §7.1). |
-| R16 | **Explicit failure semantics.** Invalid-version and authentication failures have specified, distinct, observable outcomes on both sides (review direction; §6.4.4). |
+| R13 | **No fail-open.** No failure of transport, handshake, version, authentication or manifest verification may lead to unencrypted, unauthenticated or direct (non-tunnelled) traffic (review direction; §6.5). |
+| R14 | **No downgrade.** A peer or on-path party cannot cause a weaker wire profile, channel version, OSP version or security level than the client's declared minimum (review direction; §6.5). |
+| R15 | **No new charge.** Failed handshakes, retries, transport switches, resumption and exit failover never create a payment or consume entitlement; payment happens only on an explicit user action (review direction; §6.5, §7.1). |
+| R16 | **Explicit failure semantics.** Invalid-version and authentication failures have specified, distinct, observable outcomes on both sides (review direction; §6.5). |
 
 | ID | Assumption |
 |---|---|
@@ -122,7 +123,7 @@ The repository currently implements the OSP core types and session lifecycle. Th
 |---|---|---|
 | `overnet-pool` | Membership state, epoch accounting, verdict aggregation, payout math | No |
 | `osp-core` | OSP session and frame semantics (§6.2, §6.3), identical under A and B | No |
-| `overnet-transport-*` | Transport realizations: under A, bindings to iroh/QUIC, TLS/TCP and a plug-in slot; under B, a packet/transport crate. Which exists depends on DR-1 (§6.10) | Yes |
+| `overnet-transport-*` | Transport realizations: under A, bindings to iroh/QUIC, TLS/TCP and a plug-in slot; under B, a packet/transport crate. Which exists depends on DR-1 (RFC 0002 §6) | Yes |
 | `overnet-rail` | `PaymentRail` trait and the chosen chain adapter | Yes |
 | `overnetd` | Node daemon: exit, probes, gossip, signing | Yes |
 | `overnet-client` | Local proxy first; TUN client later (O18) | Yes |
@@ -190,7 +191,7 @@ The protocol must never name or hard-code such a service (R1). The v1 software M
 
 ### 5.2 Discovery and bootstrap (D4)
 
-1. **Invite blob** (out of band): `pool_id`, a manifest hash, a few member node IDs with optional address/relay hints, transport hints (listed transports under A, wire profiles under B; §6.4.4), and a version.
+1. **Invite blob** (out of band): `pool_id`, a manifest hash, a few member node IDs with optional address/relay hints, transport hints (listed transports under A, wire profiles under B; §6.5), and a version.
 2. **Resolve members** by node ID using iroh address lookup (pkarr signed records over the Mainline DHT [V: iroh docs, pkarr README]), or use the hints. Lookup is pluggable [V].
 3. **First contact** returns a **subset manifest** (D12): ~8 members chosen per client, with Merkle inclusion proofs to the signed manifest root. The client verifies against `pool_id` without chain access.
 4. **Refresh**: any member can supply a newer subset manifest in-band. A client whose hints are all stale and whose DHT is blocked is stranded (O11).
@@ -219,140 +220,42 @@ The protocol must never name or hard-code such a service (R1). The v1 software M
 
 ### 6.1 Scope and stance
 
-R11 asks for a new custom client↔exit protocol that holds up under national blocking. The available evidence cuts both ways, so **this RFC does not select a realization**. It specifies what is common, defines two real alternatives (§6.4), specifies matched tests (§6.9), and records the decision procedure (§6.10).
+R11 asks for a new custom client↔exit protocol that holds up under national blocking. This RFC fixes what is common to every transport: the session semantics (§6.3), the rules R13–R16 (§6.5), the crypto policy (D8, §6.7) and recovery (§6.9). Which transport carries OSP is undecided and is handled in [RFC 0002](0002-osp-transport-selection.md) (DR-1).
 
-Published studies show that both standard-protocol fingerprints and custom encrypted traffic can be classified or blocked (§14). They concern other tools: **A and B have not been measured**, so the transport choice must follow the lab evaluation in §6.9 rather than an assumed censorship guarantee.
-
-**Settled regardless of A or B:**
-
-- The transport-independent session and frame semantics (§6.3).
-- No custom cryptography (D8, §6.6).
-- The rules in §6.4.4 (R13–R16) and the recovery rules in §6.8.
-- "Future-proof" means *agility and measured evidence*, not invisibility or guaranteed connectivity (L3).
-
-**Unsettled:** whether the transport and wire image below the semantics are a standard stack (A) or a new design (B), and which version of each, if either, meets the budgets in §6.9.
+"Future-proof" means *agility and measured evidence*, not invisibility or guaranteed connectivity (L3). Published studies show that both standard-protocol fingerprints and custom encrypted traffic can be classified or blocked (§14); none measured Overnet.
 
 ### 6.2 Layers
 
-| Layer | Responsibility | Differs between A and B? |
+| Layer | Responsibility | Depends on the transport choice? |
 |---|---|---|
-| **Session & frame semantics (OSP core)** | Session identity, streams, datagrams, flow control, keepalive, padding frames, rekey, resumption, graceful drain, anti-replay, capability negotiation. A *frame* is a logical packet, independent of how a transport packetizes it | **No.** Same in A and B |
-| **Secure channel** | Confidentiality, integrity, forward secrecy, exit authentication by member key, client authentication by entitlement, channel binding, replay protection | Always an *established* construction (D8); the packing and binding differ (O3) |
-| **Transport** | Reliability, ordering, loss recovery, congestion control, multiplexing, path and NAT handling, and the outer wire image | **Yes: this is the A/B variable.** A reuses existing transports; B is designed by Overnet |
+| **Session & frame semantics (OSP core)** | Session identity, streams, datagrams, flow control, keepalive, padding frames, rekey, resumption, graceful drain, anti-replay, capability negotiation. A *frame* is a logical packet, independent of how a transport packetizes it | **No** |
+| **Secure channel** | Confidentiality, integrity, forward secrecy, exit authentication by member key, client authentication by entitlement, channel binding, replay protection | Always an *established* construction (D8); packing and binding differ (O3) |
+| **Transport** | Reliability, ordering, loss recovery, congestion control, multiplexing, path and NAT handling, and the outer wire image | **Yes:** the DR-1 variable ([RFC 0002](0002-osp-transport-selection.md)) |
 
 ### 6.3 Session and packet semantics (R, transport-independent)
 
 | Element | Specification |
 |---|---|
-| Session | `SessionID` (128-bit random, created inside the secure channel). Bound to the exit key and the client's entitlement key. The *session and entitlement* survive a transport change to the same exit via a resumption ticket issued inside the channel. **Streams do not survive unless stream recovery (RM1, §6.8) is in force** |
-| Streams | Reliable ordered bidirectional; one per proxied TCP connection. `OPEN(target)` where target is a hostname:port or IP:port. **Name resolution happens on the exit** (no client DNS leak). Under RM1 each stream also has byte offsets and acks (§6.8) |
+| Session | `SessionID` (128-bit random, created inside the secure channel). Bound to the exit key and the client's entitlement key. The *session and entitlement* survive a transport change to the same exit via a resumption ticket issued inside the channel. **Streams do not survive unless stream recovery (RM1, §6.9) is in force** |
+| Streams | Reliable ordered bidirectional; one per proxied TCP connection. `OPEN(target)` where target is a hostname:port or IP:port. **Name resolution happens on the exit** (no client DNS leak). Under RM1 each stream also has byte offsets and acks (§6.9) |
 | Datagrams | Unreliable, for UDP flows; `flow_id` per UDP association; max size negotiated per path (PMTU is O-level: [U]). Never recovered across a transport change |
-| Control | `PING/KEEPALIVE`, `PADDING`, `PATH_PROBE`, `DRAIN/GOAWAY`, `REKEY`, `RENEW_ENTITLEMENT` (delivers a certificate for a payment the user already made; it never triggers a payment, R15), `MANIFEST_DELTA`, `TRANSPORT_HINT`, `VERSION_UNSUPPORTED`, `AUTH_FAILED` (§6.4.4) |
+| Control | `PING/KEEPALIVE`, `PADDING`, `PATH_PROBE`, `DRAIN/GOAWAY`, `REKEY`, `RENEW_ENTITLEMENT` (delivers a certificate for a payment the user already made; it never triggers a payment, R15), `MANIFEST_DELTA`, `TRANSPORT_HINT`, `VERSION_UNSUPPORTED`, `AUTH_FAILED` (§6.5) |
 | Flow control | Per-stream and per-session credit, so one stream cannot starve others |
-| Negotiation | Three separate version domains (§6.4.4): the wire/transport profile is fixed **before** connecting from the signed manifest; the secure-channel version is fixed by that profile; OSP version and capabilities are exchanged **inside** the secure channel, bound to the handshake transcript. No fixed magic bytes, ports or plaintext version fields at the OSP layer; unknown extensions are ignored (GREASE-style) [K] |
+| Negotiation | Three separate version domains (§6.5): the wire/transport profile is fixed **before** connecting from the signed manifest; the secure-channel version is fixed by that profile; OSP version and capabilities are exchanged **inside** the secure channel, bound to the handshake transcript. No fixed magic bytes, ports or plaintext version fields at the OSP layer; unknown extensions are ignored (GREASE-style) [K] |
 | Padding | `PADDING` frames and a pluggable shaping policy per transport; v1 policy is conservative. Traffic-analysis resistance is **not** claimed (L12) |
 | Anti-replay | Entitlement validity window plus handshake freshness and per-session packet numbers; replayed handshakes are rejected |
 | Mode | `MASQUE`-like proxy semantics (TCP connect and UDP associate) at the application layer; no raw IP packets in v1 |
 
-### 6.4 Alternatives A and B (neither selected; see §6.10)
+### 6.4 Transport alternatives (DR-1, undecided)
 
-#### 6.4.1 Definitions
+Two realizations are compared in [RFC 0002](0002-osp-transport-selection.md), which also holds the evaluation budgets and the decision rule:
 
-| | **A: Overnet over a standard secure transport** | **B: a new packet/transport design over an established secure channel** |
-|---|---|---|
-| What Overnet writes | The OSP core (§6.3) only: sessions, streams, frames, entitlement, resumption | The OSP core **plus** a new packet format, connection IDs, loss detection and retransmission, congestion control, pacing, path validation and migration, and the wire image |
-| What it reuses | A complete transport: QUIC with TLS 1.3, or TLS 1.3 over TCP with a multiplexer. Packetization, loss recovery, congestion control, the secure channel and normally the wire image all come with it | Only an established **handshake and AEAD** (a Noise pattern via `snow`, or the TLS 1.3 handshake and packet-protection keys via rustls's `quic` module). **No transport is reused** |
-| Owner of the wire image | The standard stack (and its library fingerprint) | Overnet |
-| Owner of loss recovery | The transport | Overnet |
-| Reached by | Choosing transports from a list (C1 iroh/QUIC, C2 TLS 1.3/TCP, C3 third-party plug-in slot) | Designing and specifying packets |
+- **A:** OSP over a standard secure transport (C1 iroh/QUIC, C2 TLS 1.3/TCP, C3 plug-in slot). Overnet writes only the OSP core.
+- **B:** a new packet/transport design over an established handshake and AEAD; B-1 unshaped, B-2 shaped. Overnet also owns loss recovery, congestion control and the wire image.
 
-**B is not a second plug-in for A.** A plug-in transport (C3) carries opaque bytes beneath A's session layer, so it inherits A's framing, reliability and loss recovery. B replaces exactly the layer that A takes as given. A design with a custom secure channel is excluded by D8 and is neither A nor B.
+Pools, payments and observation (§4, §7, §8) do not depend on the outcome. The manifest lists transports (A) or wire profiles (B).
 
-B is a family. The two members that must be tested separately are **B-1, unshaped** (high-entropy, no deliberate resemblance to anything) and **B-2, shaped** (deliberately resembling a named protocol, with someone maintaining the resemblance). Evidence says B-1 can fall into a blocked class [V: Wu et al. 2023] and B-2 re-opens the imitation-distinguishability problem [V: Frolov & Wustrow 2019]; neither result was measured on Overnet.
-
-#### 6.4.2 Alternative A: Overnet over a standard secure transport
-
-**Connection sequence**
-
-| # | Step | Decided before connecting, or inside the channel? | What an on-path observer sees |
-|---|---|---|---|
-| 1 | Client reads the signed manifest: exit key, endpoint hints, listed transports, minimum OSP version | **Before connecting** (preconnection bootstrap: invite and manifest, §5.2) | Nothing on this path, unless the manifest is fetched over a watched path |
-| 2 | Choose a transport from the manifest list; start the next after a stagger if there is no answer ("happy eyeballs"); remember the last working one locally | Before connecting | UDP to the exit (or relay) IP, then possibly TCP to port 443 |
-| 3 | Transport handshake: QUIC Initial carrying a TLS 1.3 ClientHello (C1) or a TLS ClientHello over TCP (C2). The exit is authenticated by its Ed25519 key | Before OSP: the transport's own QUIC/TLS version negotiation, accepted only at or above the manifest minimum | ClientHello with the library's fingerprint, SNI and ALPN as configured; QUIC Initial protection keys derive from public values, so Initial contents are readable on path [K]; certificate visible for TLS 1.2 only, not for 1.3 [K] |
-| 4 | Inside the channel the client sends the OSP hello: supported OSP versions, capabilities and the entitlement certificate, bound to the handshake transcript (binding: O3) | **Inside the channel** | Encrypted; sizes and timing only |
-| 5 | The exit checks the certificate signature (pool key), validity window, pool id and replay, then answers `SESSION_OK` (chosen version, `SessionID`, resumption ticket) or a failure frame (§6.4.4) | Inside | Encrypted |
-| 6 | Streams and datagrams run on the transport's own loss recovery and congestion control | Inside | Encrypted traffic with the transport's standard packet shape |
-
-**Failure sequences**
-
-| Failure | What happens | Charge |
-|---|---|---|
-| UDP/QUIC blocked (C1) | Handshake times out; next manifest transport (C2) starts after the stagger. No OSP state was created | None |
-| TCP reset or TLS failure (C2) | Next transport or next exit; the failure is recorded locally as endpoint evidence only | None |
-| Authenticated, OSP version unsupported | `VERSION_UNSUPPORTED` inside the channel, then close (§6.4.4) | None |
-| Entitlement invalid, expired, wrong pool or replayed | `AUTH_FAILED` inside the channel, then close (§6.4.4) | None |
-| Transport connection lost mid-session | Same-exit recovery or different-exit failover per §6.8 | None |
-
-**Rust and library responsibilities**
-
-| Part | Library | Scope |
-|---|---|---|
-| QUIC, loss recovery, congestion control, hole punching, relay fallback, dial-by-key | `iroh` for C1 [V: docs]; customizing the ClientHello, ALPN, certificate or relay behavior is [U] | Reused; Overnet does not own it |
-| TLS 1.3 over TCP | `rustls` [V: 0.23.46] and a stream multiplexer (§10) for C2 | Reused |
-| Third-party plug-in transport | Overnet trait or external process (C3) | Interface only |
-| OSP core: frames, sessions, entitlement check, resumption, RM1 buffers if chosen, padding policy | **Overnet** | The only new protocol code under A |
-
-**Costs and limitations (A)**
-
-- The wire image is the standard stack's. QUIC Initial and ClientHello fingerprints are visible, and censors are reported to parse QUIC SNI [K]. Iran blocked HTTP/3 and QUIC almost entirely in Sep 2022 [V], so C1 alone can fail wholesale.
-- rustls's ClientHello differs from browsers [K]. Self-signed or raw-public-key certificates are anomalous against ordinary web servers [K]. A real website in front is not available to NAT'd members (O5).
-- The responder answers any prober unless special handling is added (O4); the handling is unverified [U].
-- Changing the fingerprint depends on what the chosen libraries expose, and `iroh`'s custom-transport interface is marked unstable [K].
-- Reused: NAT traversal, loss recovery, congestion control and review history, so the new-protocol review surface is the smallest of the two and R2 is the cheapest to meet.
-- C2 carries UDP flows inside a TCP stream, with head-of-line blocking (L15). CDN-fronted or domain-fronted transports need dedicated infrastructure (conflicts with R1) and are not considered.
-
-#### 6.4.3 Alternative B: a new packet/transport design over an established secure channel
-
-**Connection sequence**
-
-| # | Step | Decided before connecting, or inside the channel? | What an on-path observer sees |
-|---|---|---|---|
-| 1 | Client reads the signed manifest: exit key, endpoint hints, the **wire profile(s)** active for this exit, minimum OSP version | **Before connecting.** The wire profile cannot be negotiated on the wire: the exit must parse the very first packet before it can trust anyone (O21) | Nothing on this path |
-| 2 | Client sends the first flight in the profile's format: connection ID plus the first handshake message (a Noise pattern in which the exit's key is known from the manifest, or a TLS 1.3 handshake without TLS records) | Before the channel exists | A UDP (or TCP) flow with no SNI, ALPN or certificate; first-packet length and entropy set by the profile |
-| 3 | The exit answers **only** if the first flight authenticates. Unknown profile, garbage or replay gets silence (at most up to two active profiles are trial-processed per packet, a cost recorded in O21) | Before the channel | Silence to probes. Silence is itself distinguishable from ordinary servers [K] |
-| 4 | Handshake completes. The client sends the OSP hello (versions, capabilities, entitlement certificate) bound to the transcript | **Inside the channel** | Encrypted; sizes and timing only |
-| 5 | The exit checks the certificate as in A and answers `SESSION_OK` or a failure frame (§6.4.4) | Inside | Encrypted |
-| 6 | Data flows in Overnet packets: per-packet numbers as AEAD nonces, an anti-replay window, acknowledgments, retransmission, congestion control, pacing, and path validation on address change (modeled on QUIC [K]) | Inside | Overnet's own packet-size and timing shape |
-
-**Failure sequences**
-
-| Failure | What happens | Charge |
-|---|---|---|
-| Unknown wire profile or malformed first flight | Exit stays silent. The client sees a timeout, which looks identical to blocking, and moves to the next manifest entry. A timeout is **never** a reason to try a weaker profile (R14) | None |
-| Handshake replay or stale timestamp | Silent drop (replay cache and freshness window) | None |
-| Authenticated, OSP version unsupported / entitlement invalid | Same in-channel frames as A (§6.4.4) | None |
-| Packet loss | Overnet's retransmission and backoff; persistent black hole leads to the same-exit or different-exit rules of §6.8 | None |
-| NAT rebinding or address change | Same connection ID from a new address triggers path validation; the old path is not trusted until validated [K] | None |
-
-**Rust and library responsibilities**
-
-| Part | Library | Scope |
-|---|---|---|
-| Handshake and AEAD | `snow` [V: 0.10.3] with its `StatelessTransportState`, whose `write_message` takes an explicit `nonce: u64` [V: docs.rs]. Alternatively `rustls::quic` keys and header-protection keys [V: module exists]. Fitness for datagram use outside their intended setting is [U] | Established primitives only (D8). **Replay window and nonce-reuse discipline are Overnet's** |
-| Sockets, pacing, buffers | `tokio`, `socket2` [V: 0.6.5], `bytes` [V: 1.12.2] | Plumbing only |
-| Loss detection, congestion control, packet pacing, PMTU | **Overnet**, either written or adapted from a QUIC implementation (`quinn-proto` [V: 0.11.19], `noq-proto` [V: 1.5.0]). Extracting a transport state machine from those crates is not a documented use [U] | The largest new code under B |
-| NAT traversal and relaying of B's packets | **Overnet.** Whether `iroh`'s hole-punching and relay can carry non-iroh packets is [U]; if not, B needs its own, or reachable members as relays (§5.3) | Affects R2 directly |
-| OSP core | **Overnet**, shared with A | Same code as A |
-
-**Costs and limitations (B)**
-
-- Overnet owns every new protocol component, so the review surface (packet format, state machines, loss and congestion control, nonce schedule, replay handling) is largest, and the design needs external review (Phase 5).
-- Benefits are possible, not demonstrated: no ClientHello, SNI or library fingerprint; a probe-silent responder by construction; the wire image can change without touching the OSP core.
-- The wire profile must be distributed before connecting, so every profile change reaches clients through the manifest (O21).
-- B-1 may be classified as a "fully encrypted" flow [V]. B-2 needs a named model, plus someone who tracks it as the model changes (O21).
-- Silence to probes and the lack of any standard-looking behavior may itself be a signal [K]; this is measured in §6.9 rather than assumed.
-
-#### 6.4.4 Rules common to A and B (R13–R16)
+### 6.5 Rules common to all transports (R13–R16)
 
 **Three separate version domains**
 
@@ -381,38 +284,38 @@ Failure codes stay coarse so they do not serve as a probing oracle (O4).
 - **R15, no new charge.** Payment happens only on an explicit user action in the wallet flow (§7.1). The entitlement certificate is issued from the on-chain payment and is *presented*, not *spent* (D15). Handshake failures, retries, transport switches, resumption and failover re-present the same certificate at no cost. `RENEW_ENTITLEMENT` only delivers a certificate for a payment already made. Nothing an exit sends can trigger a payment.
 - **R16, explicit failure.** The frames and client behaviors in the table above are normative for both alternatives.
 
-### 6.5 Censorship threat model
+### 6.6 Censorship threat model
 
 | Threat | What the design does | Limit |
 |---|---|---|
 | IP/port blocking | Many exits; per-client **subsets** (D12); relays as a second address surface | A censor posing as a paying client can enumerate its subset over time; **exit-node-only networks are IP-enumerable** (L4) |
-| DPI / entropy / fingerprint | A: standard stacks on the wire, with fingerprint exposure of C1/C2; B: Overnet-defined wire image. Either way keep **agility** (replace the transport or wire profile, not the semantics) | A: mimicry is hard to keep distinguishable-free [V], rustls ClientHello differs from browsers [K] (O5). B-1 may fall in the blocked "fully encrypted" class [V]; B-2 inherits the imitation problem [V]. Decided by measurement, not argument (§6.9) |
+| DPI / entropy / fingerprint | A: standard stacks on the wire, with fingerprint exposure of C1/C2; B: Overnet-defined wire image. Either way keep **agility** (replace the transport or wire profile, not the semantics) | A: mimicry is hard to keep distinguishable-free [V], rustls ClientHello differs from browsers [K] (O5). B-1 may fall in the blocked "fully encrypted" class [V]; B-2 inherits the imitation problem [V]. Decided by measurement, not argument (RFC 0002 §5) |
 | Active probing | An exit must stay silent or benign unless the first message proves a valid entitlement (design goal derived from R11; mechanism O4) [V: Alice et al. 2020 show the GFW probes servers] | A: QUIC and TLS responders reveal themselves unless handled specially [U]. B: silence by construction, itself possibly a signal [K] |
 | Blocking dependencies (DHT, chain RPC, relays, app stores) | Invite-embedded hints; plural relays; offline entitlement | Payment from inside a censored network (O12); L5 |
 | Throttling / shutdown / whitelist networks | Multiple transports or profiles | **L3: nothing to be done** |
 | Traffic analysis / timing | Optional padding hooks | **L12** |
 | Client leaks | **Fail-closed** by default in TUN mode (kill switch); IPv6 and DNS handled; routing-table attacks considered [V: Xue et al. 2023 found most tested VPN clients leaked in some attack] | Needs platform-specific testing (Phase 2) |
 
-### 6.6 Crypto policy (D8)
+### 6.7 Crypto policy (D8)
 
 No new primitives, no novel handshakes, under either alternative. The secure channel must be an existing, reviewed construction: QUIC-TLS 1.3 for A over C1, TLS 1.3 (rustls) for A over C2, and for B a standard Noise pattern (`snow`) or the TLS 1.3 handshake with its packet-protection keys (rustls `quic`). B's *packet protocol* is new even though its cryptography is not; its nonce schedule and replay handling are therefore in scope for external review. The exact construction and its channel binding to the entitlement are O3. Any change goes through external review (Phase 5).
 
-### 6.7 Privacy (what each party sees)
+### 6.8 Privacy (what each party sees)
 
 | Party | Sees |
 |---|---|
 | Exit | Client IP (or relay IP), destination, and unencrypted payload |
 | Relay | Both endpoints' IPs, volume and timing, encrypted payload [V] |
-| On-path observer | Endpoint IPs, volume, timing, and whatever the pre-authentication wire image exposes (A: ClientHello/Initial fields; B: first-packet size and entropy; §6.4.2, §6.4.3) |
+| On-path observer | Endpoint IPs, volume, timing, and whatever the pre-authentication wire image exposes (A: ClientHello/Initial fields; B: first-packet size and entropy; RFC 0002 §3–§4) |
 | Observer/other members | The probed node's reachable address; probes show them nothing about clients |
 | Chain | The payer address, the entitlement public key (memo), amounts |
 | Exit **and chain together** | Can link a session to a payer address through the entitlement key. **Accepted in v1 and disclosed** (D15). Unlinkable credentials are O17 (`blind-rsa-signatures` exists [V], but threshold-blind issuance is not designed) |
 
 v1 is **single hop**: the exit sees both who you are and where you go (L11). Multi-hop is O14. Software defaults should not log per-flow data; this cannot be enforced on a member's machine (L11).
 
-### 6.8 Failure, recovery and failover
+### 6.9 Failure, recovery and failover
 
-Two recovery modes exist. Which one v1 offers is O20; **no stream-survival claim is made for either until it is chosen and tested (§6.9, E2)**.
+Two recovery modes exist. Which one v1 offers is O20; **no stream-survival claim is made for either until it is chosen and tested (RFC 0002 §5, E2)**.
 
 | Mode | What survives a transport change to the same exit | Cost |
 |---|---|---|
@@ -424,44 +327,13 @@ Without RM1's explicit state, nothing in OSP may promise that a stream survives 
 | Event | Same exit or different exit | Outcome |
 |---|---|---|
 | Transport connection fails, exit alive (A: C1 to C2; B: new wire profile or path) | **Same exit** | Reconnect with the resumption ticket. RM0: streams reset. RM1: streams resume if within `T_hold` and buffers did not overflow, otherwise reset |
-| Path change within one transport connection (Wi-Fi to LTE) | **Same exit** | A over QUIC (C1): migration inside one QUIC connection keeps streams natively [K; verify in §6.9]. A over TCP (C2): the TCP connection ends, so see the row above. B: connection-ID migration with path validation is Overnet's to build |
+| Path change within one transport connection (Wi-Fi to LTE) | **Same exit** | A over QUIC (C1): migration inside one QUIC connection keeps streams natively [K; verify in RFC 0002 §5]. A over TCP (C2): the TCP connection ends, so see the row above. B: connection-ID migration with path validation is Overnet's to build |
 | Exit process, host or path down | **Different exit** | New session on the next subset member using the same entitlement certificate, at no charge (R15). **All in-flight TCP connections and UDP flows are lost** because the new exit has a different source IP and no destination state (L9). No survival promise in RM0 or RM1 |
 | Entitlement expires mid-session | Either | Session ends at expiry or its next rekey with `AUTH_FAILED(expired)`; the client asks the user to renew and **never auto-pays** (R15) |
 | Detection | n/a | Missed keepalives (default about 15 s, tunable, O16) |
 | All exits unreachable | n/a | Closed state (R13); refresh the subset via hints |
 
-**Interruption is measured, not assumed.** Failover interruption is the time from the last application byte received before the fault to the first byte received after it on a resumed or new stream. §6.9 also reports the fraction of streams preserved and the fraction reset.
-
-### 6.9 Matched evaluation and decision rule
-
-Compare A/C1, A/C2, B-1 and B-2 in a lab against ordinary traffic controls. Hold endpoints, workloads and network conditions constant; predeclare the classifier panel, sample size, held-out data and analysis before testing (O22). Report detection and false-positive rates with confidence intervals, plus handshake success, interruption, stream recovery and goodput under injected faults. Do not test against live censored networks.
-
-**Proposed budgets (O22; approve before testing):**
-
-| ID | Budget |
-|---|---|
-| E1 | Detection upper 95% confidence bound ≤ 10% at false-positive rate ≤ 1% for each predeclared classifier |
-| E2 | Same-exit interruption p95 ≤ 5 s and p99 ≤ 15 s; different-exit p95 ≤ 10 s; handshake success ≥ 99% clean and ≥ 95% at 5% loss / 150 ms RTT; full stream preservation within `T_hold` if RM1 is claimed |
-| E3 | Median clean-link goodput ≥ 75% of the direct lab path |
-| E4 | Report the number of new protocol elements requiring external review |
-
-An alternative is eligible only if it meets E1–E3 for every workload. If only one is eligible, select it. If both are eligible, prefer the one with detection at least five percentage points lower; otherwise prefer the smaller E4 review surface. If neither qualifies, select neither and leave R11 open. Do not relax budgets after seeing results. Passing this lab evaluation is not evidence of resistance to real or adaptive censors (L3, L17).
-
-### 6.10 Decision record DR-1 (O19): client↔exit transport alternative
-
-| Field | Content |
-|---|---|
-| Status | **Undecided.** This RFC selects neither A nor B |
-| Question | Is the OSP transport realized as A (standard secure transport: C1 and/or C2) or as B (new packet/transport design over an established channel: B-1 or B-2)? |
-| Decision procedure | §6.9: predeclared budgets E1–E4 and the eligibility/tie-break rule |
-| Decision owner | Reviewers, on the Phase 2 results |
-| Already fixed under both | Semantics (§6.3), no custom cryptography (D8), R13 no fail-open, R14 no downgrade, R15 no new charge, R16 explicit failure (§6.4.4), recovery rules (§6.8) |
-| Effect on the rest of the design | Pools, payments, entitlements and uptime payouts (§4, §7) do not change. The manifest lists transports (A) or wire profiles (B) |
-| Consequence if A | iroh-based C1 and rustls-based C2 are built; B is dropped or kept as research |
-| Consequence if B | A transport and NAT-traversal design must be specified and externally reviewed before any build; `iroh` remains for the pool control plane (D2) |
-| Consequence if neither | R11 stays open; honest statement that no tested design meets the budgets |
-
-**Evidence still needed:** lab results; A's transport customization and unauthenticated-probe behavior; B's packet, loss-recovery and NAT-traversal design; secure-channel binding (O3); and external review capacity. Sign off on the budgets and test methodology before Phase 2 (O22).
+**Interruption is measured, not assumed.** Failover interruption is the time from the last application byte received before the fault to the first byte received after it on a resumed or new stream. RFC 0002 §5 also reports the fraction of streams preserved and the fraction reset.
 
 ## 7. Payments
 
@@ -487,7 +359,7 @@ sequenceDiagram
 2. **Pay** on the rail in the pool asset; the transaction memo carries the client's fresh **entitlement public key** and the pass length (D15). Certificate claims derive from chain data, so members can verify issuance independently. Repeated signing may produce different signature encodings, but the certificates grant identical rights; no shared "already issued" set is needed.
 3. **Issue.** The client asks any member. That member verifies the payment on the rail, then collects `t` FROST signatures. The result is a **pool-signed entitlement certificate** (`pool_id`, entitlement key, validity window, payment ref). It carries no payout-relevant attribute: it grants access only, and payouts never depend on which certificate a client holds (R6).
 4. **Verify offline.** Exits and clients verify the cert against `pool_id` with no chain access at connect time.
-5. **Connect, authenticate, use.** Transport selection from the manifest (§6.4), secure channel, certificate presented **inside** the channel, then session. Failures follow §6.4.4: they never fall open and never create a charge.
+5. **Connect, authenticate, use.** Transport selection from the manifest (§6.4), secure channel, certificate presented **inside** the channel, then session. Failures follow §6.5: they never fall open and never create a charge.
 6. **Renew** by repeating steps 2–3 before expiry (`RENEW_ENTITLEMENT` delivers the new certificate). Renewal is always an explicit user action (R15).
 
 Limits: certificates cannot be revoked within their window (L10); concurrent sessions per cert are limited only per exit (L14).
@@ -614,7 +486,7 @@ Each phase has exit criteria. A failed criterion changes the design (O#) rather 
 |---|---|---|---|
 | **0. Spec lock** | Settle decisions | Review of this RFC; resolve O1, O2, O6, D9; **O22 (budgets, panel, corpus, tie-break) before Phase 2**; dependency licence/audit review; choose spike order | Reviewers sign off; open list triaged |
 | **1. NAT & reachability lab** | Replace [U] with data | Linux network-namespace lab emulating easy, hard (symmetric) and CGNAT with UDP-blocked cases; iroh direct/relayed success matrix; small volunteer sample on real ISPs | Measured direct-vs-relayed rates per NAT pair; required reachable-member ratio (D5) set from data |
-| **2. OSP semantics + A/B alternatives** | Produce the evidence for DR-1 and prove semantics are transport-independent | Compare A/C1, A/C2, B-1 and B-2 under the predeclared lab method in §6.9; test transport customization, B feasibility, fault recovery, leaks and kill switches | DR-1 resolved by the §6.9 rule (A, B, or neither); no fail-open, no downgrade or new charge in fault-injection tests; probe behavior matches claims. **Does not claim anything about real national firewalls** |
+| **2. OSP semantics + A/B alternatives** | Produce the evidence for DR-1 and prove semantics are transport-independent | Compare A/C1, A/C2, B-1 and B-2 under the predeclared lab method in RFC 0002 §5; test transport customization, B feasibility, fault recovery, leaks and kill switches | DR-1 resolved by the RFC 0002 §5 rule (A, B, or neither); no fail-open, no downgrade or new charge in fault-injection tests; probe behavior matches claims. **Does not claim anything about real national firewalls** |
 | **3. Pool state & observation** | Validate §8 | Deterministic simulation of verdicts (k, θ) with churn, correlated outage and collusion; multi-node testbed; compare observed vs ground-truth uptime; define "up" incl. egress canary (O8) | Honest false-down < 1% under measured churn; forge/deny within the §8.3 model; probe-indistinguishability study (O9) |
 | **4. Payment rail on a testnet** | Validate §7 | `PaymentRail` against a **testnet only**; pass → FROST entitlement → epoch root → claim; accounting property tests (sum ≤ R, determinism, dust carry) | Deterministic accounting; no real funds involved |
 | **5. Adversarial review** | Security | External review of OSP/crypto composition and treasury contract; Sybil/collusion simulations; red-team of probing and enumeration | No unresolved high findings; funding limits for any later pilot defined separately |
@@ -657,10 +529,10 @@ Specified only so the daemon is designed to be packageable; nothing is built now
 | O16 | Validate `n_min` and tune `t`, `k`, `θ`, `m`, seed timing, slot/epoch length and keepalive timers | Phase 3 |
 | O17 | Unlinkable payment→entitlement credentials | Later |
 | O18 | TUN mode in v1 or after proxy mode | Phase 2 |
-| O19 | **DR-1: A or B** (§6.10). Undecided; decided by the matched evaluation and rule of §6.9, after Phase 2 | Phase 2 results |
-| O20 | Stream recovery: RM0 (session resume, streams reset) or RM1 (explicit stream state, `T_hold`) for v1 (§6.8) | Phase 2 |
+| O19 | **DR-1: A or B** (RFC 0002 §6). Undecided; decided by the matched evaluation and rule of RFC 0002 §5, after Phase 2 | Phase 2 results |
+| O20 | Stream recovery: RM0 (session resume, streams reset) or RM1 (explicit stream state, `T_hold`) for v1 (§6.9) | Phase 2 |
 | O21 | For B: wire-profile distribution through the manifest, the cost of trial-processing up to two active profiles before authentication, and, for B-2, which protocol is imitated and who maintains it | Phase 2 |
-| O22 | Reviewer sign-off on budgets E1–E3, the panel, the held-out corpus and the tie-break, before Phase 2 starts (§6.9) | Phase 0 |
+| O22 | Reviewer sign-off on budgets E1–E3, the panel, the held-out corpus and the tie-break, before Phase 2 starts (RFC 0002 §5) | Phase 0 |
 
 ### 13.2 Limits (stated, not solved)
 
@@ -688,7 +560,7 @@ Specified only so the daemon is designed to be packageable; nothing is built now
 
 | Risk | Likelihood | Impact | Response |
 |---|---|---|---|
-| Transport blocked or classified faster than shipped | High | High | Keep transport and wire-profile replacement independent of pools and payments; A vs B decided by §6.9 evidence; plug-in slot (C3) under A |
+| Transport blocked or classified faster than shipped | High | High | Keep transport and wire-profile replacement independent of pools and payments; A vs B decided by RFC 0002 §5 evidence; plug-in slot (C3) under A |
 | B's new packet protocol has a flaw (nonce reuse, replay, loss-recovery bug) | Medium | High | Under B only: external review (Phase 5); established primitives only (D8); E4 counted in the decision |
 | Observation gamed by probe-aware members | Medium | High | O8, O9; Phase 3 study |
 | Operator legal exposure deters members (A10) | High | High | O13 |
