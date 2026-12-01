@@ -1,10 +1,106 @@
-//! Transport-independent OSP negotiation and session lifecycle.
+//! Transport-independent OSP negotiation, logical frames, and session lifecycle.
 //!
 //! This crate does not authenticate peers or verify entitlements. Adapters must
 //! supply verified results, including the binding of negotiation to the secure
 //! channel transcript. These types do not define a wire representation.
 
 use std::collections::BTreeSet;
+use std::net::IpAddr;
+
+/// A 128-bit session identifier supplied by the secure-channel adapter.
+///
+/// The adapter must generate it randomly inside the secure channel and bind
+/// the session to the exit and entitlement keys.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct SessionId(pub [u8; 16]);
+
+/// A logical stream identifier, scoped to a session.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct StreamId(pub u64);
+
+/// A logical UDP association identifier, scoped to a session.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct FlowId(pub u64);
+
+/// A stream target. Hostnames are resolved by the exit, not the client.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Target {
+    Hostname { hostname: String, port: u16 },
+    Ip { address: IpAddr, port: u16 },
+}
+
+/// A logical OSP frame; it does not prescribe transport packet boundaries.
+///
+/// Streams survive a transport change only if RM1 is implemented; datagram
+/// flows never survive one. These types do not implement recovery.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Frame {
+    OpenStream {
+        stream_id: StreamId,
+        target: Target,
+    },
+    StreamData {
+        stream_id: StreamId,
+        data: Vec<u8>,
+    },
+    /// Finish sending on one direction of a bidirectional stream.
+    StreamFinish {
+        stream_id: StreamId,
+    },
+    Datagram {
+        flow_id: FlowId,
+        data: Vec<u8>,
+    },
+    /// Grant credit for a stream or the whole session.
+    Credit {
+        scope: CreditScope,
+        amount: u64,
+    },
+    Control(Control),
+    /// An unrecognized extension must be ignored by the receiving adapter.
+    Extension {
+        identifier: u64,
+        data: Vec<u8>,
+    },
+}
+
+/// The scope of a flow-control credit grant.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CreditScope {
+    Session,
+    Stream(StreamId),
+}
+
+/// Logical control messages, without a prescribed wire format.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Control {
+    Ping,
+    Padding {
+        length: usize,
+    },
+    PathProbe,
+    Drain,
+    Rekey,
+    /// Deliver an entitlement certificate for a payment already made, never a payment request.
+    RenewEntitlement {
+        certificate: Vec<u8>,
+    },
+    /// Opaque manifest update; its format and verification are outside this crate.
+    ManifestDelta {
+        delta: Vec<u8>,
+    },
+    /// Opaque transport hint; it cannot authorize a downgrade.
+    TransportHint {
+        hint: Vec<u8>,
+    },
+    VersionUnsupported {
+        supported: BTreeSet<Version>,
+    },
+    /// Coarse authentication failure code; its taxonomy is not yet specified.
+    AuthFailed {
+        coarse_code: String,
+    },
+}
 
 /// An OSP version, independent of transport and secure-channel versions.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -165,6 +261,82 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_ids_preserve_all_128_bits_and_distinguish_sessions() {
+        let bytes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255];
+        let id = SessionId(bytes);
+        let mut other = bytes;
+        other[15] = 254;
+        assert_eq!(id.0, bytes);
+        assert_ne!(id, SessionId(other));
+    }
+
+    #[test]
+    fn logical_frames_preserve_targets_flow_scope_and_payloads() {
+        let hostname = Frame::OpenStream {
+            stream_id: StreamId(1),
+            target: Target::Hostname {
+                hostname: "example.test".into(),
+                port: 443,
+            },
+        };
+        let ip = Frame::OpenStream {
+            stream_id: StreamId(1),
+            target: Target::Ip {
+                address: "2001:db8::1".parse().unwrap(),
+                port: 443,
+            },
+        };
+        assert_ne!(hostname, ip);
+
+        let datagram = Frame::Datagram {
+            flow_id: FlowId(7),
+            data: vec![0, 255, 1],
+        };
+        assert!(matches!(
+            datagram,
+            Frame::Datagram { flow_id: FlowId(7), data } if data == [0, 255, 1]
+        ));
+        assert_ne!(
+            Frame::Credit {
+                scope: CreditScope::Session,
+                amount: 1024,
+            },
+            Frame::Credit {
+                scope: CreditScope::Stream(StreamId(1)),
+                amount: 1024,
+            }
+        );
+    }
+
+    #[test]
+    fn failure_and_renewal_controls_preserve_their_contents() {
+        let versions = [Version(1), Version(3)].into_iter().collect();
+        let unsupported = Frame::Control(Control::VersionUnsupported {
+            supported: versions,
+        });
+        assert!(matches!(
+            unsupported,
+            Frame::Control(Control::VersionUnsupported { supported })
+                if supported == [Version(1), Version(3)].into_iter().collect()
+        ));
+        let renewal = Control::RenewEntitlement {
+            certificate: vec![0, 255, 42],
+        };
+        assert!(matches!(
+            renewal,
+            Control::RenewEntitlement { certificate } if certificate == [0, 255, 42]
+        ));
+        assert_ne!(
+            Control::AuthFailed {
+                coarse_code: "invalid".into(),
+            },
+            Control::VersionUnsupported {
+                supported: BTreeSet::new(),
+            }
+        );
+    }
 
     fn offer(versions: &[u16], capabilities: &[&str]) -> Offer {
         Offer {
