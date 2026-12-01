@@ -39,17 +39,18 @@ Settle the decisions that block Phase 1–2 work.
 
 ## OSP core
 
-Finish the transport-independent, sans-IO OSP core (§6.3, §6.5, §6.9). Today it has frame and control types, version negotiation and a fail-closed `Session` lifecycle.
+Finish the transport-independent, sans-IO OSP core (§6.3, §6.5, §6.9). The current implementation includes stateful sessions, entitlement and resumption verifier interfaces, flow control, replay protection, and injected-clock timers. This scope defers wire encoding and decoder fuzzing.
 
-- [ ] Entitlement verifier trait: pool id, validity window, replay; maps to `AUTH_FAILED` codes (§6.5, §7.1).
-- [ ] Transcript-binding input to negotiation so the OSP hello is bound to the cover's secure channel (O3).
-- [ ] Per-stream and per-session flow-control credit accounting.
-- [ ] Stream and datagram state: open, data, close, reset; datagram size limit per path.
-- [ ] Anti-replay window over per-session packet numbers.
-- [ ] Keepalive, drain and rekey timers driven by an injected clock (no I/O, no wall clock).
-- [ ] Resumption ticket and RM0 (session resumes, streams reset); RM1 behind a feature flag pending O20.
+- [x] Entitlement verifier trait: pool id, validity window, replay; maps to `AUTH_FAILED` codes (§6.5, §7.1).
+- [x] Transcript-binding input to negotiation so the OSP hello is bound to the cover's secure channel (O3).
+- [x] Per-stream and per-session flow-control credit accounting.
+- [x] Stream and datagram state: open, data, close, reset; datagram size limit per path.
+- [x] Anti-replay window over per-session packet numbers.
+- [x] Keepalive, drain and rekey timers driven by an injected clock (no I/O, no wall clock).
+- [x] Resumption ticket and RM0 (session resumes, streams reset); RM1 behind a feature flag pending O20.
 - [ ] Canonical CBOR encoding for signed structures and OSP frames using `minicbor`, per O15.
-- [ ] Property tests for fail-closed (R13), no-downgrade (R14) and no-charge (R15) invariants; fuzz the frame decoder.
+- [x] Property tests for fail-closed (R13), no-downgrade (R14) and no-charge (R15) invariants.
+- [ ] Fuzz the frame decoder (deferred with wire encoding).
 
 **Done:** every §6.5 failure condition has a test; the decoder fuzzes clean; the crate stays I/O-free.
 

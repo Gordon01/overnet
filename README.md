@@ -21,8 +21,11 @@ Overnet is single-hop: an exit can see the client's address and destination.
 It does not promise anonymity or connectivity through every censored network.
 
 The architecture is still a proposal, not a deployable service. The repository
-currently contains transport-independent OSP core types and a session lifecycle;
-the pools, payment flows, transports and daemon remain to be implemented.
+contains a sans-IO OSP core with session negotiation, entitlement/resumption
+verifier interfaces, stream and datagram state, flow control, anti-replay,
+timers, RM0 resumption, and opt-in RM1 recovery. Canonical wire encoding and
+decoder fuzzing remain to be implemented; pools, payment flows, transports and
+the daemon are also still proposed.
 
 Read the [architecture RFC](docs/rfcs/0001-overnet-architecture.md) for the
 design and open questions, the [cover protocols RFC](docs/rfcs/0003-cover-protocols.md)
