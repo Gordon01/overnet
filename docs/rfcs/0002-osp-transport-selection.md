@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft for review. **Undecided:** this RFC selects neither alternative |
+| Status | Draft for review, **amended by [RFC 0003](0003-cover-protocols.md)**: Alternative B is withdrawn and DR-1 now selects cover profiles. **Undecided** |
 | Depends on | [RFC 0001](0001-overnet-architecture.md). Tags (R#, A#, D#, O#, L#) and `0001 §N` refer to it; terms are in the [glossary](glossary.md) |
 | Closes | O19 (DR-1), together with O21 and O22 |
 
@@ -11,6 +11,8 @@
 RFC 0001 fixes the transport-independent OSP semantics (0001 §6.3), the rules R13–R16 (0001 §6.5), the crypto policy (D8, 0001 §6.7) and recovery (0001 §6.9). This RFC compares the two ways to carry OSP and records how to choose between them.
 
 Published studies show that both standard-protocol fingerprints and custom encrypted traffic can be classified or blocked (§7). They concern other tools: **A and B have not been measured**, so the choice must follow the lab evaluation in §5 rather than an assumed censorship guarantee. Once DR-1 is decided, this RFC is closed and its outcome is summarized in 0001 §6.4.
+
+**Amendment (RFC 0003).** Overnet no longer owns a wire image. B is withdrawn: B-1 is an unknown protocol that censors in the primary market block, and B-2 means maintaining an imitation. A is generalized. OSP runs inside **cover profiles**, which are widely used protocols produced by real or faithful stacks, including WebRTC video calls (RFC 0003 §3). §4 is kept for the record. §5 compares cover profiles, and §6 records what DR-1 now selects.
 
 ## 2. Definitions
 
@@ -67,7 +69,9 @@ B is a family. The two members that must be tested separately are **B-1, unshape
 - Reused: NAT traversal, loss recovery, congestion control and review history, so the new-protocol review surface is the smallest of the two and R2 is the cheapest to meet.
 - C2 carries UDP flows inside a TCP stream, with head-of-line blocking (L15). CDN-fronted or domain-fronted transports need dedicated infrastructure (conflicts with R1) and are not considered.
 
-## 4. Alternative B: a new packet/transport design over an established secure channel
+## 4. Alternative B: a new packet/transport design over an established secure channel (withdrawn)
+
+Withdrawn by RFC 0003 §1. The analysis below is kept for the record and is not evaluated in §5.
 
 **Connection sequence**
 
@@ -110,7 +114,7 @@ B is a family. The two members that must be tested separately are **B-1, unshape
 
 ## 5. Matched evaluation and decision rule
 
-Compare A/C1, A/C2, B-1 and B-2 in a lab against ordinary traffic controls. Hold endpoints, workloads and network conditions constant; predeclare the classifier panel, sample size, held-out data and analysis before testing (O22). Report detection and false-positive rates with confidence intervals, plus handshake success, interruption, stream recovery and goodput under injected faults. Do not test against live censored networks.
+Compare the cover profiles of RFC 0003 §3 (V-M, V-D, V-T, H-R, H-D, Q) in a lab against ordinary traffic controls of the same cover: real browser WebRTC calls, browser HTTPS and browser HTTP/3. Hold endpoints, workloads and network conditions constant; predeclare the classifier panel, sample size, held-out data and analysis before testing (O22). Report detection and false-positive rates with confidence intervals, plus handshake success, interruption, stream recovery and goodput under injected faults. Do not test against live censored networks.
 
 **Proposed budgets (O22; approve before testing):**
 
@@ -125,21 +129,22 @@ An alternative is eligible only if it meets E1–E3 for every workload. If only 
 
 **Maintainer-approved Spec-lock decision:** retain E1–E3 and the tie-break above. The project maintainer owns approval of the evaluation. Pre-register a panel containing (1) protocol/handshake fingerprint rules, (2) fixed DPI/rule-based signatures, and (3) a statistical flow classifier using packet direction, size and timing only, trained on a separate corpus. Pin each implementation and configuration before collecting held-out data. Split by full capture session, endpoint pair and network condition, not by packets from the same flow. Use independent sessions as the statistical unit. Collect at least 300 independent tunnel sessions per alternative/workload/condition and at least 299 independent benign controls per workload/condition. With zero false positives, 299 controls give a one-sided exact 95% upper bound below 1%. Set any larger sample size before collection using a power analysis; report a failing observed rate rather than extending or tuning the held-out sample to pass. The maintainer must approve the panel and corpus before Phase 2.
 
+**RFC 0003 change, pending re-approval of O22:** "alternative" above now means a cover profile. The panel adds (4) a multimedia-tunnel classifier in the style of Barradas et al. 2018, applied to V-\* profiles against real call controls. The 300/299 sample rule applies per profile. The approval above covered A/B; the maintainer must re-approve the panel and corpus for cover profiles before Phase 2.
+
 ## 6. Decision record DR-1 (O19): client↔exit transport alternative
 
 | Field | Content |
 |---|---|
-| Status | **Undecided.** This RFC selects neither A nor B |
-| Question | Is the OSP transport realized as A (standard secure transport: C1 and/or C2) or as B (new packet/transport design over an established channel: B-1 or B-2)? |
-| Decision procedure | §5: predeclared budgets E1–E4 and the eligibility/tie-break rule |
+| Status | **Undecided.** B withdrawn (RFC 0003); no cover profile selected yet |
+| Question | Which cover profiles (RFC 0003 §3: V-M, V-D, V-T, H-R, H-D, Q) are primary and fallback for OSP? Formerly A (C1/C2) vs B (B-1/B-2) |
+| Decision procedure | §5: predeclared budgets E1–E4 and the eligibility/tie-break rule, applied per profile; any number of eligible profiles may be selected, ordered by the tie-break |
 | Decision owner | Reviewers, on the Phase 2 results |
-| Already fixed under both | Semantics (0001 §6.3), no custom cryptography (D8), R13 no fail-open, R14 no downgrade, R15 no new charge, R16 explicit failure (0001 §6.5), recovery rules (0001 §6.9) |
-| Effect on the rest of the design | Pools, payments, entitlements and uptime payouts (0001 §4, 0001 §7) do not change. The manifest lists transports (A) or wire profiles (B) |
-| Consequence if A | iroh-based C1 and rustls-based C2 are built; B is dropped or kept as research |
-| Consequence if B | A transport and NAT-traversal design must be specified and externally reviewed before any build; `iroh` remains for the pool control plane (D2) |
+| Already fixed for every profile | Semantics (0001 §6.3), no custom cryptography (D8), R13 no fail-open, R14 no downgrade, R15 no new charge, R16 explicit failure (0001 §6.5), recovery rules (0001 §6.9) |
+| Effect on the rest of the design | Pools, payments, entitlements and uptime payouts (0001 §4, 0001 §7) do not change. The manifest lists cover profiles and models |
+| Consequence if profiles are selected | Their carriage, shaper and cover models (RFC 0003 §4–§5) are built; `iroh` remains for the pool control plane (D2) and does not face clients |
 | Consequence if neither | R11 stays open; honest statement that no tested design meets the budgets |
 
-**Evidence still needed:** lab results; A's transport customization and unauthenticated-probe behavior; B's packet, loss-recovery and NAT-traversal design; secure-channel binding (O3); and maintainer review capacity. The maintainer must freeze and approve the budgets and test methodology before Phase 2 (O22).
+**Evidence still needed:** lab results; fingerprint fidelity of the Rust cover stacks (O27); unauthenticated-probe behavior (O4); V-\* signaling and carriage (O24, O25); secure-channel binding (O3); and maintainer review capacity. The maintainer must freeze and approve the budgets and test methodology before Phase 2 (O22).
 
 ## 7. References
 
@@ -147,4 +152,5 @@ An alternative is eligible only if it meets E1–E3 for every workload. If only 
 - Alice et al., *How China Detects and Blocks Shadowsocks*, IMC 2020 — https://gfw.report/publications/imc20/en/
 - Frolov & Wustrow, *The use of TLS in Censorship Circumvention*, NDSS 2019 — https://www.ndss-symposium.org/ndss-paper/the-use-of-tls-in-censorship-circumvention/
 - OONI et al., *Iran technical multistakeholder report* (Sep–Oct 2022) — https://ooni.org/post/2022-iran-technical-multistakeholder-report/
+- Barradas, Santos & Rodrigues, *Effective Detection of Multimedia Protocol Tunneling using Machine Learning*, USENIX Security 2018 — https://www.usenix.org/conference/usenixsecurity18/presentation/barradas
 - iroh, rustls, snow, quinn-proto and noq-proto documentation; verify versions and APIs when dependencies are selected

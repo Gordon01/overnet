@@ -1,13 +1,13 @@
 # Overnet glossary
 
-Terms used in [RFC 0001](0001-overnet-architecture.md) and [RFC 0002](0002-osp-transport-selection.md), ordered from most to least central. `§N` refers to RFC 0001 unless prefixed with `0002`.
+Terms used in [RFC 0001](0001-overnet-architecture.md), [RFC 0002](0002-osp-transport-selection.md) and [RFC 0003](0003-cover-protocols.md), ordered from most to least central. `§N` refers to RFC 0001 unless prefixed with `0002` or `0003`.
 
 | Term | Meaning | Defined in |
 |---|---|---|
 | **Pool** | A cluster of exit members that sells access, holds one treasury in one asset and pays members by uptime. Identified by `pool_id` | §4.1 |
 | **Exit member** | A node operator's daemon (`overnetd`) admitted to a pool; forwards client traffic to destinations. The only network role besides the client | §3.1 |
 | **Client** | End-user software (proxy or TUN) that pays a pool and tunnels traffic through its exits | §3.1, §7.1 |
-| **OSP** | Overnet's custom client↔exit protocol. Its semantics are transport-independent; the transport is chosen by DR-1 | §6 |
+| **OSP** | Overnet's client↔exit session semantics. Never visible on the wire: it runs encrypted inside a cover profile chosen by DR-1 | §6, 0003 §1 |
 | **Entitlement certificate** | Pool-signed pass (`pool_id`, entitlement key, validity window, payment ref) proving paid access. Presented, never spent | §7.1 |
 | **Uptime (up-slot)** | A slot in which a member's verdict is *up*. The only input to payouts | §7.4, §8.2 |
 | **Treasury** | The pool's on-chain account that receives client payments and pays members in the same asset | §4.1, §7.2 |
@@ -17,17 +17,17 @@ Terms used in [RFC 0001](0001-overnet-architecture.md) and [RFC 0002](0002-osp-t
 | **Payout root** | Merkle root of `(pool_id, epoch, member, amount)` authorized by the pool's `t`-of-`n` multisig; members make one-time pull claims | §7.2, §7.4 |
 | **Threshold `t`** | Number of member signatures needed for pool actions (entitlements, manifests, payouts, admission) | §4.1 |
 | **`pool_id` / pool key** | FROST-Ed25519 threshold group public key; signs manifests and entitlements | §4.1, §4.3 |
-| **Manifest** | Pool-signed list of members, parameters, transports or wire profiles, and minimum versions. Expires within 7 days | §4.1 |
+| **Manifest** | Pool-signed list of members, parameters, cover profiles and models, and minimum versions. Expires within 7 days | §4.1 |
 | **Subset manifest** | ~8 members chosen per client, with Merkle proofs to the signed manifest | §5.2 |
-| **DR-1** | The undecided A-or-B transport decision (O19) | 0002 §6 |
-| **Alternative A** | OSP over a standard secure transport; Overnet writes only the OSP core | 0002 §3 |
-| **Alternative B** | A new Overnet packet/transport design over an established handshake and AEAD | 0002 §4 |
-| **B-1 / B-2** | Unshaped (high-entropy) / shaped (imitates a named protocol) variants of B | 0002 §2 |
-| **C1 / C2 / C3** | Transports under A: iroh/QUIC / TLS 1.3 over TCP / third-party plug-in slot | 0002 §2 |
-| **Wire profile** | Under B, the on-wire packet format; fixed before connecting from the manifest | 0002 §4, §6.5 |
-| **Secure channel** | Established construction (TLS 1.3 or Noise) providing confidentiality and authentication beneath OSP | §6.2, §6.7 |
+| **DR-1** | The undecided choice of primary and fallback cover profiles (O19); formerly A or B | 0002 §6, 0003 §6 |
+| **Cover protocol** | A widely used protocol (WebRTC call, HTTPS, HTTP/3) whose wire image carries OSP; Overnet owns no wire image | 0003 §1 |
+| **Cover profile** | A cover protocol plus Overnet's carriage and shaper: V-M, V-D, V-T, H-R, H-D, Q, or the C3 plug-in slot; fixed before connecting from the manifest | 0003 §3, §6.5 |
+| **Cover model** | The named real implementation (browser or app release) whose fingerprint and traffic shape a profile matches; versioned data | 0003 §4, §5 |
+| **Shaper** | Per-profile policy fitting OSP traffic to the cover model's rate, sizes, timing and direction ratio | 0003 §4, §5 |
+| **Alternative A / B** | Former DR-1 options: OSP over a standard transport / an Overnet-owned packet design. B is withdrawn; A is generalized to cover profiles | 0002 §1 |
+| **Secure channel** | The cover's established construction (DTLS-SRTP, TLS 1.3 or QUIC-TLS) providing confidentiality and authentication beneath OSP | §6.2, §6.7 |
 | **Session** | OSP state bound to the exit key and the entitlement key; identified by `SessionID` | §6.3 |
-| **Resumption ticket** | Issued inside the channel; lets a session survive a transport change to the same exit | §6.3, §6.9 |
+| **Resumption ticket** | Issued inside the channel; lets a session survive a cover-connection change to the same exit | §6.3, §6.9 |
 | **Stream / datagram / frame** | Reliable proxied TCP flow / unreliable UDP flow / logical OSP packet | §6.3 |
 | **Fail-open, downgrade, new charge** | Forbidden outcomes R13, R14 and R15: unauthenticated or direct traffic, a weaker session than the declared minimum, or a payment caused by a failure | §6.5 |
 | **Failover** | Moving to another exit in the subset with the same certificate; in-flight flows are lost (L9) | §6.9 |

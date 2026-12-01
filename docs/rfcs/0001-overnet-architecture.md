@@ -4,7 +4,7 @@
 |---|---|
 | Status | Draft for review (architecture, specs and plan only) |
 | Scope | Architecture and specification. This document does not authorize deployment or use of funds. |
-| Related | [RFC 0002](0002-osp-transport-selection.md): OSP transport selection (DR-1); [glossary](glossary.md); [implementation tasks](../tasks.md) |
+| Related | [RFC 0002](0002-osp-transport-selection.md): OSP transport selection (DR-1); [RFC 0003](0003-cover-protocols.md): cover protocols; [glossary](glossary.md); [implementation tasks](../tasks.md) |
 | Repository state | Rust workspace with an `osp-core` crate. The crate contains transport-independent OSP frame and session types; pools, payments, transports and daemon integration remain proposed. |
 
 ## 0. How to read this document
@@ -21,11 +21,11 @@ Every statement is tagged so reviewers can tell what is binding from what is a p
 
 Evidence tags: **[V]** checked against a source or computation for this RFC; **[K]** background knowledge, not re-verified; **[U]** unverified, needs a spike (§11).
 
-The main unresolved decisions are the A/B transport choice (DR-1, [RFC 0002](0002-osp-transport-selection.md)), remaining transport details (O3–O5, O21), and pool/observer validation (O7–O12, O16–O18, O20), plus evaluation results (O22).
+The main unresolved decisions are the cover-profile choice (DR-1, [RFC 0002](0002-osp-transport-selection.md), [RFC 0003](0003-cover-protocols.md)), remaining transport details (O3–O5, O23–O27), and pool/observer validation (O7–O12, O16–O18, O20), plus evaluation results (O22).
 
 ## 1. Summary and non-goals
 
-Overnet is a network of **exit nodes only**. A client joins a **pool** (a cluster of nodes), and the pool sells access for crypto. Clients pay the pool, never a node. The pool's revenue is split among members **in the same asset, by verified uptime only**. Nodes may sit behind NAT. This RFC proposes a custom client↔exit protocol (**OSP**) for hostile networks, specifies its transport-independent semantics and compares two transport realizations (A and B, §6.4) **without selecting one**.
+Overnet is a network of **exit nodes only**. A client joins a **pool** (a cluster of nodes), and the pool sells access for crypto. Clients pay the pool, never a node. The pool's revenue is split among members **in the same asset, by verified uptime only**. Nodes may sit behind NAT. This RFC proposes client↔exit session semantics (**OSP**) for hostile networks. OSP has no wire image of its own: it runs encrypted inside widely used **cover protocols** such as WebRTC video calls or browser-like HTTPS (§6.4, RFC 0003), and the choice of cover profiles is **not yet made**.
 
 ```mermaid
 flowchart LR
@@ -33,7 +33,7 @@ flowchart LR
     APP[Apps] --> CL["Overnet client<br/>proxy or TUN"]
   end
   WAL[Client wallet] -- "pay pool asset, memo = entitlement key" --> CHAIN[(Payment rail)]
-  CL -- "OSP session over transport A or B (§6.4)" --> EX1[Exit A]
+  CL -- "OSP inside a cover protocol (§6.4)" --> EX1[Exit A]
   CL -. failover .-> EX2[Exit B]
   subgraph POOL["Pool"]
     EX1 <-->|"gossip, probes, signing"| EX2
@@ -64,10 +64,10 @@ The requirements below capture the brief and subsequent review constraints. A1 r
 | R8 | A client pays to use a pool and then gets to use an exit node: the session flow must be specified (§7.1). |
 | R9 | **Rust.** |
 | R10 | A NixOS module comes **later**; only its boundary is specified now (§12). |
-| R11 | A **new custom client↔exit communication protocol**, "future proof" against national blocking (e.g. Iran, Russia, China). Interpreted per the coordinator's constraints: client-to-exit portion only; design only; transport-independent packet/session semantics kept separate from the underlying transports; **no guaranteed connectivity**; **no custom cryptography**. Two real alternatives, A (OSP over a standard secure transport) and B (a new packet/transport design over an established secure channel), are compared and not pre-selected (§6.4, review direction). |
+| R11 | A client↔exit communication protocol, "future proof" against national blocking (e.g. Iran, Russia, China). Client-to-exit portion only; design only; transport-independent session semantics (OSP) kept separate from the underlying transports; **no guaranteed connectivity**; **no custom cryptography**. **Overnet owns no wire image:** on the wire OSP is carried only inside widely used cover protocols produced by real or faithful stacks, because unknown protocols are blocked (maintainer direction, RFC 0003; §6.4). |
 | R12 | This phase delivers architecture, specs and a plan only. |
 | R13 | **No fail-open.** No failure of transport, handshake, version, authentication or manifest verification may lead to unencrypted, unauthenticated or direct (non-tunnelled) traffic (review direction; §6.5). |
-| R14 | **No downgrade.** A peer or on-path party cannot cause a weaker wire profile, channel version, OSP version or security level than the client's declared minimum (review direction; §6.5). |
+| R14 | **No downgrade.** A peer or on-path party cannot cause a weaker cover profile, channel version, OSP version or security level than the client's declared minimum (review direction; §6.5). |
 | R15 | **No new charge.** Failed handshakes, retries, transport switches, resumption and exit failover never create a payment or consume entitlement; payment happens only on an explicit user action (review direction; §6.5, §7.1). |
 | R16 | **Explicit failure semantics.** Invalid-version and authentication failures have specified, distinct, observable outcomes on both sides (review direction; §6.5). |
 
@@ -122,8 +122,8 @@ The repository currently implements the OSP core types and session lifecycle. Th
 | Component | Purpose | I/O? |
 |---|---|---|
 | `overnet-pool` | Membership state, epoch accounting, verdict aggregation, payout math | No |
-| `osp-core` | OSP session and frame semantics (§6.2, §6.3), identical under A and B | No |
-| `overnet-transport-*` | Transport realizations: under A, bindings to iroh/QUIC, TLS/TCP and a plug-in slot; under B, a packet/transport crate. Which exists depends on DR-1 (RFC 0002 §6) | Yes |
+| `osp-core` | OSP session and frame semantics (§6.2, §6.3), identical under every cover profile | No |
+| `overnet-cover-*` | Cover profiles: carriage, shaper and cover stack per profile (WebRTC, HTTPS, HTTP/3) plus a plug-in slot. Which exist depends on DR-1 (RFC 0002 §6, RFC 0003) | Yes |
 | `overnet-rail` | `PaymentRail` trait and the chosen chain adapter | Yes |
 | `overnetd` | Node daemon: exit, probes, gossip, signing | Yes |
 | `overnet-client` | Local proxy first; TUN client later (O18) | Yes |
@@ -192,7 +192,7 @@ The protocol must never name or hard-code such a service (R1). The v1 software M
 
 ### 5.2 Discovery and bootstrap (D4)
 
-1. **Invite blob** (out of band): `pool_id`, a manifest hash, a few member node IDs with optional address/relay hints, transport hints (listed transports under A, wire profiles under B; §6.5), and a version.
+1. **Invite blob** (out of band): `pool_id`, a manifest hash, a few member node IDs with optional address/relay hints, cover-profile hints (§6.4, §6.5), and a version.
 2. **Resolve members** by node ID using iroh address lookup (pkarr signed records over the Mainline DHT [V: iroh docs, pkarr README]), or use the hints. Lookup is pluggable [V].
 3. **First contact** returns a **subset manifest** (D12): ~8 members chosen per client, with Merkle inclusion proofs to the signed manifest root. The client verifies against `pool_id` without chain access.
 4. **Refresh**: any member can supply a newer subset manifest in-band. A client whose hints are all stale and whose DHT is blocked is stranded (O11).
@@ -204,16 +204,16 @@ The protocol must never name or hard-code such a service (R1). The v1 software M
 | Exit side | Client side | Expected path | Needs a reachable peer? |
 |---|---|---|---|
 | Public IP / IPv6 / UPnP-mapped | any | Direct | No |
-| Easy NAT | Easy NAT | Hole punch; signalling via any already-connected peer or relay | Yes, for signalling |
+| Easy NAT | Easy NAT | Hole punch (ICE for WebRTC covers); signalling via any already-connected peer or relay | Yes, for signalling |
 | Easy NAT | Hard NAT | Hole punch often possible with port-spraying tricks [V: Tailscale] | Yes, signalling |
 | Hard NAT | Hard NAT | Usually **relayed** [V] | Yes, a relay |
 | CGNAT, no mapping | any | Behaves as NAT type of the carrier-grade device; often hard | Yes |
-| UDP blocked (either side) | any | TCP-based transport (A over C2, or a TCP wire profile of B); TCP simultaneous open is unreliable [K] | Yes, a TCP-reachable relay |
+| UDP blocked (either side) | any | TCP-based cover (TURN over TLS 443, or HTTPS profiles; RFC 0003 §3); TCP simultaneous open is unreliable [K] | Yes, a TCP-reachable relay |
 | **No reachable peer in the pool and no volunteer relay** | any | **Impossible** | — (L1, L2) |
 
 - **L1 (impossible):** hard NAT on both ends with no relay.
 - **L2 (impossible):** a pool whose members are all outbound-only, with no reachable bootstrap peer and no volunteer relay. Someone must be dialable.
-- **L3 (impossible):** networks that allow only an allow-list of destinations, or total shutdown (mobile-network outages were reported in Iran in 2022 [V: OONI et al.]; their extent is not characterized here). OSP cannot create connectivity that does not exist.
+- **L3 (impossible):** networks that allow only an allow-list of destinations, or total shutdown (mobile-network outages were reported in Iran in 2022 [V: OONI et al.]; Russian SNI and CIDR allow-lists were reported in 2025 [V: net4people#490]; their extent is not characterized here). OSP cannot create connectivity that does not exist.
 
 **D5 reachability policy:** a pool should maintain ≥ 3 publicly reachable members (public IP, IPv6, or mapped port) as built-in rendezvous/relay capacity, and members should enable port mapping (iroh has a `portmapper` feature [V]). Relay bandwidth is **not paid** by the uptime-only rule (R6); O10 asks whether this is sustainable.
 
@@ -221,7 +221,7 @@ The protocol must never name or hard-code such a service (R1). The v1 software M
 
 ### 6.1 Scope and stance
 
-R11 asks for a new custom client↔exit protocol that holds up under national blocking. This RFC fixes what is common to every transport: the session semantics (§6.3), the rules R13–R16 (§6.5), the crypto policy (D8, §6.7) and recovery (§6.9). Which transport carries OSP is undecided and is handled in [RFC 0002](0002-osp-transport-selection.md) (DR-1).
+R11 asks for a client↔exit protocol that holds up under national blocking. This RFC fixes what is common to every cover: the session semantics (§6.3), the rules R13–R16 (§6.5), the crypto policy (D8, §6.7) and recovery (§6.9). OSP never appears on the wire; which cover protocols carry it is covered in [RFC 0003](0003-cover-protocols.md) and decided by DR-1 ([RFC 0002](0002-osp-transport-selection.md)).
 
 "Future-proof" means *agility and measured evidence*, not invisibility or guaranteed connectivity (L3). Published studies show that both standard-protocol fingerprints and custom encrypted traffic can be classified or blocked (§14); none measured Overnet.
 
@@ -231,7 +231,7 @@ R11 asks for a new custom client↔exit protocol that holds up under national bl
 |---|---|---|
 | **Session & frame semantics (OSP core)** | Session identity, streams, datagrams, flow control, keepalive, padding frames, rekey, resumption, graceful drain, anti-replay, capability negotiation. A *frame* is a logical packet, independent of how a transport packetizes it | **No** |
 | **Secure channel** | Confidentiality, integrity, forward secrecy, exit authentication by member key, client authentication by entitlement, channel binding, replay protection | Always an *established* construction (D8); packing and binding differ (O3) |
-| **Transport** | Reliability, ordering, loss recovery, congestion control, multiplexing, path and NAT handling, and the outer wire image | **Yes:** the DR-1 variable ([RFC 0002](0002-osp-transport-selection.md)) |
+| **Cover (carriage, shaper, cover stack)** | Reliability, ordering, loss recovery, congestion control, multiplexing, path and NAT handling, traffic shape and the outer wire image, which always belongs to a widely used protocol | **Yes:** the DR-1 variable ([RFC 0003](0003-cover-protocols.md)) |
 
 ### 6.3 Session and packet semantics (R, transport-independent)
 
@@ -243,18 +243,24 @@ R11 asks for a new custom client↔exit protocol that holds up under national bl
 | Control | `PING/KEEPALIVE`, `PADDING`, `PATH_PROBE`, `DRAIN/GOAWAY`, `REKEY`, `RENEW_ENTITLEMENT` (delivers a certificate for a payment the user already made; it never triggers a payment, R15), `MANIFEST_DELTA`, `TRANSPORT_HINT`, `VERSION_UNSUPPORTED`, `AUTH_FAILED` (§6.5) |
 | Flow control | Per-stream and per-session credit, so one stream cannot starve others |
 | Negotiation | Three separate version domains (§6.5): the wire/transport profile is fixed **before** connecting from the signed manifest; the secure-channel version is fixed by that profile; OSP version and capabilities are exchanged **inside** the secure channel, bound to the handshake transcript. No fixed magic bytes, ports or plaintext version fields at the OSP layer; unknown extensions are ignored (GREASE-style) [K] |
-| Padding | `PADDING` frames and a pluggable shaping policy per transport; v1 policy is conservative. Traffic-analysis resistance is **not** claimed (L12) |
+| Padding | `PADDING` frames feed the per-profile shaper, which fits traffic to the cover's model (RFC 0003 §4–§5). Shape matching against a cover is evaluated (RFC 0002 §5); general traffic-analysis and timing-correlation resistance is **not** claimed (L12) |
 | Anti-replay | Entitlement validity window plus handshake freshness and per-session packet numbers; replayed handshakes are rejected |
 | Mode | `MASQUE`-like proxy semantics (TCP connect and UDP associate) at the application layer; no raw IP packets in v1 |
 
-### 6.4 Transport alternatives (DR-1, undecided)
+### 6.4 Cover profiles (DR-1, undecided)
 
-Two realizations are compared in [RFC 0002](0002-osp-transport-selection.md), which also holds the evaluation budgets and the decision rule:
+OSP is carried only inside **cover profiles** ([RFC 0003](0003-cover-protocols.md)). Each profile names a widely used protocol and a concrete **cover model**, which is a real browser or app whose fingerprint and traffic shape are matched. The candidates are:
 
-- **A:** OSP over a standard secure transport (C1 iroh/QUIC, C2 TLS 1.3/TCP, C3 plug-in slot). Overnet writes only the OSP core.
-- **B:** a new packet/transport design over an established handshake and AEAD; B-1 unshaped, B-2 shaped. Overnet also owns loss recovery, congestion control and the wire image.
+- **V-M:** WebRTC video call, with OSP in the RTP media. This is the lead candidate because it is P2P and traverses NAT natively.
+- **V-D:** WebRTC data channel.
+- **V-T:** a WebRTC cover relayed over TURN/TLS 443.
+- **H-R / H-D:** browser-like TLS 1.3 HTTPS, either with a borrowed identity (H-R) or with the member's own domain (H-D).
+- **Q:** HTTP/3.
+- **C3:** a plug-in slot.
 
-Pools, payments and observation (§4, §7, §8) do not depend on the outcome. The manifest lists transports (A) or wire profiles (B).
+Overnet's own protocol elements stay inside the encryption. The only things it adds to the wire are timing, sizes and rate, set by the shaper. The former Alternative B, an Overnet-owned wire image, is withdrawn (RFC 0002 §1).
+
+[RFC 0002](0002-osp-transport-selection.md) holds the evaluation budgets and the decision rule. Pools, payments and observation (§4, §7, §8) do not depend on the outcome. The manifest lists cover profiles and models.
 
 ### 6.5 Rules common to all transports (R13–R16)
 
@@ -262,15 +268,15 @@ Pools, payments and observation (§4, §7, §8) do not depend on the outcome. Th
 
 | Domain | Where it is decided | Mechanism | Downgrade control |
 |---|---|---|---|
-| 1. Wire/transport profile (A: which transport and its own QUIC/TLS version; B: wire profile id) | **Before connecting**, from the pool-signed manifest | Not negotiable on the wire. In B the first packet must already be parseable, so it cannot be learned inside the channel | The manifest is signed; the client enforces `min_wire_profile`; transport-level version negotiation is accepted only at or above the minimum and is authenticated by the channel transcript [K] |
-| 2. Secure-channel version and suite | Fixed by the wire profile | One suite per profile in v1; no negotiation outside the handshake transcript | Nothing to negotiate means nothing to downgrade |
+| 1. Cover profile and model (and the cover's own DTLS/TLS/QUIC version) | **Before connecting**, from the pool-signed manifest | Not negotiable on the wire; the cover's own version negotiation follows the model | The manifest is signed; the client enforces `min_cover_profile`; transport-level version negotiation is accepted only at or above the minimum and is authenticated by the channel transcript [K] |
+| 2. Secure-channel version and suite | Fixed by the cover profile | One suite per profile in v1; no negotiation outside the handshake transcript | Nothing to negotiate means nothing to downgrade |
 | 3. OSP version and capabilities | **Inside** the channel | OSP hello and reply bound to the transcript | `min_osp_version` from the manifest; an unauthenticated party cannot alter it |
 
 **Explicit failure semantics (R16)**
 
 | Condition | Exit does | Client does | Charge (R15) |
 |---|---|---|---|
-| Unknown wire profile, malformed or replayed first flight (before authentication) | No OSP reply. A: the transport's own benign default. B: silent drop | Timeout, then the next manifest entry. Not reported to the user as a version error | None |
+| Unknown cover parameters, malformed or replayed first flight (before authentication) | No OSP reply; the cover model's own behavior toward an unknown peer (e.g. ignoring STUN without valid ICE credentials) | Timeout, then the next manifest entry. Not reported to the user as a version error | None |
 | Secure-channel handshake fails (bad signature, wrong exit key) | Closes | Abandons that exit. **Never** accepts an unauthenticated exit | None |
 | Authenticated, OSP version unsupported | `VERSION_UNSUPPORTED{supported[]}` inside the channel, then close | Picks the highest mutual version at or above `min_osp_version` and reconnects once. If none exists: stops and shows "update required" | None |
 | Entitlement invalid, expired, wrong pool or replayed | `AUTH_FAILED{coarse_code}` inside the channel, then close; no stream is processed | Hard failure for that exit and certificate: no retry with the same certificate. Surfaces "renew or wrong pool" and **never auto-pays** | None |
@@ -281,25 +287,25 @@ Failure codes stay coarse so they do not serve as a probing oracle (O4).
 **Rules**
 
 - **R13, no fail-open.** Every failure ends in either a different *authenticated* session or a closed state. In TUN mode the kill switch stays engaged; in proxy mode the local connection is refused. Never direct egress, never an unauthenticated exit, never cleartext.
-- **R14, no downgrade.** The client holds `min_wire_profile`, `min_osp_version` and `min_channel_suite` from the signed manifest. Fallback is only among manifest-listed transports that meet those minimums, and the user can see which one is active. An exit, relay or on-path party can cause a *failure* but not a weaker session. A timeout never selects a weaker option.
+- **R14, no downgrade.** The client holds `min_cover_profile`, `min_osp_version` and `min_channel_suite` from the signed manifest. Fallback is only among manifest-listed cover profiles that meet those minimums, and the user can see which one is active. An exit, relay or on-path party can cause a *failure* but not a weaker session. A timeout never selects a weaker option.
 - **R15, no new charge.** Payment happens only on an explicit user action in the wallet flow (§7.1). The entitlement certificate is issued from the on-chain payment and is *presented*, not *spent* (D15). Handshake failures, retries, transport switches, resumption and failover re-present the same certificate at no cost. `RENEW_ENTITLEMENT` only delivers a certificate for a payment already made. Nothing an exit sends can trigger a payment.
-- **R16, explicit failure.** The frames and client behaviors in the table above are normative for both alternatives.
+- **R16, explicit failure.** The frames and client behaviors in the table above are normative for every cover profile.
 
 ### 6.6 Censorship threat model
 
 | Threat | What the design does | Limit |
 |---|---|---|
 | IP/port blocking | Many exits; per-client **subsets** (D12); relays as a second address surface | A censor posing as a paying client can enumerate its subset over time; **exit-node-only networks are IP-enumerable** (L4) |
-| DPI / entropy / fingerprint | A: standard stacks on the wire, with fingerprint exposure of C1/C2; B: Overnet-defined wire image. Either way keep **agility** (replace the transport or wire profile, not the semantics) | A: mimicry is hard to keep distinguishable-free [V], rustls ClientHello differs from browsers [K] (O5). B-1 may fall in the blocked "fully encrypted" class [V]; B-2 inherits the imitation problem [V]. Decided by measurement, not argument (RFC 0002 §5) |
-| Active probing | An exit must stay silent or benign unless the first message proves a valid entitlement (design goal derived from R11; mechanism O4) [V: Alice et al. 2020 show the GFW probes servers] | A: QUIC and TLS responders reveal themselves unless handled specially [U]. B: silence by construction, itself possibly a signal [K] |
+| DPI / entropy / fingerprint / unknown-protocol blocking | No Overnet wire image. Every profile is a widely used cover produced by a stack matching a named model; **agility** is replacing the profile or model, never the semantics (RFC 0003 §5) | Implementation fingerprints get blocked: Pion DTLS quirks blocked Snowflake in Russia [V: Bocovich et al. 2024]; rustls ClientHello differs from browsers [K] (O5, O27). Multimedia tunnels can be ML-detected [V: Barradas et al. 2018]. Decided by measurement, not argument (RFC 0002 §5) |
+| Active probing | An exit must behave like the cover model toward unauthenticated peers and never reveal OSP (design goal derived from R11; mechanism O4) [V: Alice et al. 2020 show the GFW probes servers] | WebRTC: ICE credentials gate the responder; browser behavior is [U]. TLS/QUIC responders reveal themselves unless handled specially [U] |
 | Blocking dependencies (DHT, chain RPC, relays, app stores) | Invite-embedded hints; plural relays; offline entitlement | Payment from inside a censored network (O12); L5 |
-| Throttling / shutdown / whitelist networks | Multiple transports or profiles | **L3: nothing to be done** |
-| Traffic analysis / timing | Optional padding hooks | **L12** |
+| Throttling / shutdown / whitelist networks | Multiple profiles; residential in-country members avoid rules aimed at foreign datacenters [V: net4people#490]; bounded interference response (RFC 0003 §5) | SNI/CIDR allow-lists: **L3, nothing to be done**; cover throughput ceiling (L18) |
+| Traffic analysis / timing | Per-profile shaper matches the cover model's envelope | Shape matching is evaluated, not guaranteed; timing correlation is **L12** |
 | Client leaks | **Fail-closed** by default in TUN mode (kill switch); IPv6 and DNS handled; routing-table attacks considered [V: Xue et al. 2023 found most tested VPN clients leaked in some attack] | Needs platform-specific testing (Phase 2) |
 
 ### 6.7 Crypto policy (D8)
 
-No new primitives, no novel handshakes, under either alternative. The secure channel must use an existing standardized construction: QUIC-TLS 1.3 for A over C1, TLS 1.3 (rustls) for A over C2, and for B a standard Noise pattern (`snow`) or the TLS 1.3 handshake with its packet-protection keys (rustls `quic`). B's *packet protocol* is new even though its cryptography is not; its nonce schedule and replay handling are therefore in scope for maintainer-led security review. The exact construction and its channel binding to the entitlement are O3. Any change goes through maintainer-led security review (Phase 5).
+No new primitives, no novel handshakes, under any cover profile. The secure channel is the cover's own standardized construction: DTLS-SRTP (and DTLS for data channels) for WebRTC covers, TLS 1.3 for HTTPS covers, QUIC-TLS 1.3 for HTTP/3. Overnet's carriage and shaper are new protocol elements inside the encryption (RFC 0003 §2) and are in scope for maintainer-led security review. The exact construction and its channel binding to the entitlement are O3. Any change goes through maintainer-led security review (Phase 5).
 
 ### 6.8 Privacy (what each party sees)
 
@@ -307,7 +313,7 @@ No new primitives, no novel handshakes, under either alternative. The secure cha
 |---|---|
 | Exit | Client IP (or relay IP), destination, and unencrypted payload |
 | Relay | Both endpoints' IPs, volume and timing, encrypted payload [V] |
-| On-path observer | Endpoint IPs, volume, timing, and whatever the pre-authentication wire image exposes (A: ClientHello/Initial fields; B: first-packet size and entropy; RFC 0002 §3–§4) |
+| On-path observer | Endpoint IPs, volume, timing, and the cover's wire image: STUN/DTLS hellos and RTP headers for WebRTC; ClientHello/Initial fields for HTTPS and HTTP/3 (RFC 0003 §3) |
 | Observer/other members | The probed node's reachable address; probes show them nothing about clients |
 | Chain | The payer address, the entitlement public key (memo), amounts |
 | Exit **and chain together** | Can link a session to a payer address through the entitlement key. **Accepted in v1 and disclosed** (D15). Unlinkable credentials are O17 (`blind-rsa-signatures` exists [V], but threshold-blind issuance is not designed) |
@@ -327,8 +333,8 @@ Without RM1's explicit state, nothing in OSP may promise that a stream survives 
 
 | Event | Same exit or different exit | Outcome |
 |---|---|---|
-| Transport connection fails, exit alive (A: C1 to C2; B: new wire profile or path) | **Same exit** | Reconnect with the resumption ticket. RM0: streams reset. RM1: streams resume if within `T_hold` and buffers did not overflow, otherwise reset |
-| Path change within one transport connection (Wi-Fi to LTE) | **Same exit** | A over QUIC (C1): migration inside one QUIC connection keeps streams natively [K; verify in RFC 0002 §5]. A over TCP (C2): the TCP connection ends, so see the row above. B: connection-ID migration with path validation is Overnet's to build |
+| Cover connection fails, exit alive (e.g. V-M to V-T, or to an HTTPS profile) | **Same exit** | Reconnect with the resumption ticket. RM0: streams reset. RM1: streams resume if within `T_hold` and buffers did not overflow, otherwise reset |
+| Path change within one cover connection (Wi-Fi to LTE) | **Same exit** | WebRTC: ICE restart, as a real call does [K]. HTTP/3: QUIC migration [K]. TCP-based covers: the connection ends, so see the row above. Verify in RFC 0002 §5 |
 | Exit process, host or path down | **Different exit** | New session on the next subset member using the same entitlement certificate, at no charge (R15). **All in-flight TCP connections and UDP flows are lost** because the new exit has a different source IP and no destination state (L9). No survival promise in RM0 or RM1 |
 | Entitlement expires mid-session | Either | Session ends at expiry or its next rekey with `AUTH_FAILED(expired)`; the client asks the user to renew and **never auto-pays** (R15) |
 | Detection | n/a | Missed keepalives (default about 15 s, tunable, O16) |
@@ -427,7 +433,7 @@ Self-reported time (member says "I was up") and local clocks are **never** input
 
 - **Slot.** Index = `⌊(chain_time − genesis_time) / 300 s⌋`; a slot is anchored to the rail's clock, never to members' clocks.
 - **Observer assignment.** For each `(slot, target)`, choose `k = 8` distinct observers, excluding the target, from a seed block finalized early in the slot. The delayed seed is not knowable when the slot begins; O16 must ensure enough of the slot remains for probing. Same-ASN observers are excluded where known.
-- **Probe.** Up to `m = 3` attempts spread across the remaining slot. Success = (a) a handshake on the client-facing protocol (A or B per DR-1) that authenticates the node's member key, using a **probe entitlement** that grants no traffic and creates no charge (R15), and (b) a signed challenge response bound to a fresh chain value (proves freshness without trusting local clocks). The v1 definition of "up" is *reachable and serving the handshake*. A real **egress canary** (does the exit actually forward?) is O8.
+- **Probe.** Up to `m = 3` attempts spread across the remaining slot. Success = (a) a handshake on a client-facing cover profile (per DR-1) that authenticates the node's member key, using a **probe entitlement** that grants no traffic and creates no charge (R15), and (b) a signed challenge response bound to a fresh chain value (proves freshness without trusting local clocks). The v1 definition of "up" is *reachable and serving the handshake*. A real **egress canary** (does the exit actually forward?) is O8.
 - **Report.** Each observer signs its per-slot result.
 - **Verdict.** A slot counts as **up** iff ≥ `θ = 5` of the `k = 8` assigned observers report success. Missing reports count as not-up (bias toward down).
 - **Aggregation.** A rotating collector gathers reports over gossip, computes `u_{m,e}`, and proposes a payout root. Everyone with the reports can recompute it; members refuse to co-sign a mismatch.
@@ -474,10 +480,10 @@ These are candidates, not locked dependencies. Recheck API fitness, maintenance,
 
 | Area | Candidate direction | Unresolved concern |
 |---|---|---|
-| Member connectivity and discovery | `iroh` for node identity, NAT traversal, relay and member gossip (D2); `pkarr`/Mainline for address lookup | Censored-network reachability, relay behavior and whether B can reuse the same connectivity |
+| Member connectivity and discovery | `iroh` for node identity, NAT traversal, relay and member gossip (D2); `pkarr`/Mainline for address lookup | Censored-network reachability and relay behavior; iroh does not face clients (RFC 0003 §3) |
 | OSP core | Existing `osp-core` crate for transport-independent frames and session lifecycle | Adapters must provide authentication, transcript binding, wire encoding and recovery; the crate does not implement these |
-| Transport A | `iroh`/QUIC and, if needed, TLS 1.3 over TCP with a multiplexer | Fingerprinting, customization and probe behavior |
-| Transport B | Established handshake/AEAD such as Noise (`snow`) or TLS key material; Overnet owns packet handling | Nonce/replay discipline, loss recovery, congestion control and NAT traversal need design and review |
+| WebRTC covers (V-*) | `str0m` (sans-IO) or `webrtc` (webrtc-rs); TURN server for V-T | DTLS/STUN/RTP fingerprint fidelity to the cover model (O27); carriage reliability (O25) |
+| HTTPS / HTTP/3 covers (H-*, Q) | `boring` (BoringSSL) or `rustls` for TLS; `quinn` for QUIC | Browser-identical ClientHello and QUIC Initial (O5, O27); probe behavior (O4) |
 | Pool signing | FROST-Ed25519 for pool manifests and entitlement certificates | Resharing when membership changes (O7); treasury custody is separate (O2) |
 | Payment rail | `tonlib-rs` (`tonlib-client`/`tonlib-core`) as the initial TON client candidate; it wraps `tonlibjson` | Native C++/CMake dependencies; validate node trust, finality and RPC behavior. The pure-Rust `tonutils` SDK is newer and its maintainer warns of limited maintenance; do not rely on it for custody without review |
 | Encoding and storage | `minicbor` for deterministic CBOR signed structures; TON contract messages use TON's cell/TL-B/BoC formats | Enforce the signed-structure profile explicitly; canonical CBOR is not automatic. Persistence model is unspecified |
@@ -492,7 +498,7 @@ Each phase has exit criteria. A failed criterion changes the design (O#) rather 
 |---|---|---|---|
 | **0. Spec lock** | Settle decisions | Review of this RFC; resolve O1, O2, O6, D9; **O22 (budgets, panel, corpus, tie-break) before Phase 2**; choose spike order | Project maintainer signs off; open list triaged |
 | **1. NAT & reachability lab** | Replace [U] with data | Linux network-namespace lab emulating easy, hard (symmetric) and CGNAT with UDP-blocked cases; iroh direct/relayed success matrix; small volunteer sample on real ISPs | Measured direct-vs-relayed rates per NAT pair; required reachable-member ratio (D5) set from data |
-| **2. OSP semantics + A/B alternatives** | Produce the evidence for DR-1 and prove semantics are transport-independent | Compare A/C1, A/C2, B-1 and B-2 under the predeclared lab method in RFC 0002 §5; test transport customization, B feasibility, fault recovery, leaks and kill switches | DR-1 resolved by the RFC 0002 §5 rule (A, B, or neither); no fail-open, no downgrade or new charge in fault-injection tests; probe behavior matches claims. **Does not claim anything about real national firewalls** |
+| **2. OSP semantics + cover profiles** | Produce the evidence for DR-1 and prove semantics are cover-independent | Compare the RFC 0003 §3 profiles under the predeclared lab method in RFC 0002 §5; test fingerprint fidelity, shaping, fault recovery, leaks and kill switches | DR-1 resolved by the RFC 0002 §5 rule (selected profiles, or none); no fail-open, no downgrade or new charge in fault-injection tests; probe behavior matches claims. **Does not claim anything about real national firewalls** |
 | **3. Pool state & observation** | Validate §8 | Deterministic simulation of verdicts (k, θ) with churn, correlated outage and collusion; multi-node testbed; compare observed vs ground-truth uptime; define "up" incl. egress canary (O8) | Honest false-down < 1% under measured churn; forge/deny within the §8.3 model; probe-indistinguishability study (O9) |
 | **4. Payment rail on a testnet** | Validate §7 | TON `PaymentRail` against a **testnet only**; Toncoin transfer → FROST entitlement → multisig-authorized payout root → proof-based claim; bond escrow and equivocation challenge; accounting and contract tests (claims sum equals funded root total ≤ `budget_e`, root cap, determinism, overflow/dust carry) | TON clock/finality and claim path validated; deterministic accounting; no real funds involved |
 | **5. Maintainer-led security validation** | Security | Maintainer review of OSP/crypto composition and treasury/claims contracts; Sybil/collusion simulations; red-team of probing and enumeration | No unresolved high findings; funding limits for any later pilot defined separately |
@@ -521,9 +527,9 @@ The project maintainer is accountable for each O# decision and owns all security
 |---|---|---|---|
 | O1 | **Decided:** TON and native Toncoin for the first pool; volatility accepted. Primary client market is Russia. Testnet reachability and payment behavior remain to be validated. | Project maintainer | Phase 0 |
 | O2 | **Decided:** TON Core Multisig V2 holds treasury funds and authorizes root publication. A separate claims contract holds funded epoch balances, enforces the genesis-set `C_root`, verifies one-time Merkle claims, escrows bonds and has no claim expiry. | Project maintainer | Phase 0 |
-| O3 | Secure-channel binding per transport: QUIC-TLS exporter vs Noise inside stream; TLS raw public keys vs certificates; for B, how the handshake transcript binds the OSP hello | Project maintainer | Phase 2 |
-| O4 | Active-probe resistance mechanism (silent drop, decoy, pre-shared knock) without novel crypto; applies to A and B | Project maintainer | Phase 2 |
-| O5 | TLS fingerprint strategy for A over C2; real web server in front for public members | Project maintainer | Phase 2 |
+| O3 | Secure-channel binding per cover profile: DTLS/TLS exporter binding of the OSP hello; exit authentication by manifest-pinned DTLS fingerprint or TLS key | Project maintainer | Phase 2 |
+| O4 | Active-probe resistance without novel crypto: behave as the cover model toward unauthenticated peers (ICE credentials, decoy site, silent drop); applies to every profile | Project maintainer | Phase 2 |
+| O5 | TLS fingerprint strategy for H-\* profiles; real web server in front for public members | Project maintainer | Phase 2 |
 | O6 | **Decided:** each member posts the same fixed bond `B = 2 × C_root` TON, where `C_root` is the pool's maximum funding amount for one payout root, fixed at genesis. A one-epoch (24-hour) challenge accepts individually verifiable signatures for distinct roots with the same `pool_id`, epoch and nonce; the full bond is slashed to the pool treasury. Vesting, probation weights, ramps and other payout modifiers remain **rejected** (R6). | Project maintainer | Phase 0 |
 | O7 | FROST resharing when the member set changes; stable `pool_id` | Project maintainer | Phase 4 |
 | O8 | "Up" definition: add an egress canary | Project maintainer | Phase 3 |
@@ -537,10 +543,15 @@ The project maintainer is accountable for each O# decision and owns all security
 | O16 | Validate `n_min` and tune `t`, `k`, `θ`, `m`, seed timing, slot/epoch length and keepalive timers | Project maintainer | Phase 3 |
 | O17 | Unlinkable payment→entitlement credentials | Project maintainer | Later |
 | O18 | TUN mode in v1 or after proxy mode | Project maintainer | Phase 2 |
-| O19 | **DR-1: A or B** (RFC 0002 §6). Undecided; decided by the matched evaluation and rule of RFC 0002 §5, after Phase 2 | Project maintainer | Phase 2 results |
+| O19 | **DR-1: which cover profiles** (RFC 0002 §6, RFC 0003 §6). B withdrawn. Undecided; decided by the matched evaluation and rule of RFC 0002 §5, after Phase 2 | Project maintainer | Phase 2 results |
 | O20 | Stream recovery: RM0 (session resume, streams reset) or RM1 (explicit stream state, `T_hold`) for v1 (§6.9) | Project maintainer | Phase 2 |
-| O21 | For B: wire-profile distribution through the manifest, the cost of trial-processing up to two active profiles before authentication, and, for B-2, which protocol is imitated and who maintains it | Project maintainer | Phase 2 |
-| O22 | **Maintainer approved:** retain E1–E3 and the tie-break, with the pre-registered panel/corpus below. The maintainer owns approval before Phase 2. | Project maintainer | Phase 0 |
+| O21 | **Withdrawn** with Alternative B (RFC 0003); cover-model questions moved to O23 | — | — |
+| O22 | **Maintainer approved** for A/B: retain E1–E3 and the tie-break, with the pre-registered panel/corpus below. **Re-approval needed** for cover profiles and the added multimedia-tunnel classifier (RFC 0002 §5) | Project maintainer | Phase 0 |
+| O23 | Which cover models ship first and who maintains them (RFC 0003 §7) | Project maintainer | Phase 2 |
+| O24 | Signaling for WebRTC covers without a coordinator; whether signaling-less media is a distinguisher (RFC 0003 §7) | Project maintainer | Phase 2 |
+| O25 | Carriage reliability for V-M and its E4 count (RFC 0003 §7) | Project maintainer | Phase 2 |
+| O26 | Shaper policy: two-way vs viewer mode, padding cost, call duration, idle behavior (RFC 0003 §7) | Project maintainer | Phase 2 |
+| O27 | Fingerprint fidelity of Rust cover stacks against the chosen models (RFC 0003 §7) | Project maintainer | Phase 2 |
 
 ### 13.1.1 Phase 0 decisions and recommendations
 
@@ -577,13 +588,15 @@ Maintainer choices are recorded below. They do not waive maintainer-led security
 | L15 | UDP over a TCP-based transport suffers head-of-line blocking |
 | L16 | Stream survival across a transport change needs explicit stream state (RM1); without it streams reset. Across an exit change flows are always lost (L9) |
 | L17 | Lab-matched classification tests do not predict real national censors; passing them is necessary evidence, not proof (L3) |
+| L18 | A cover caps throughput and traffic shape at what its population does; a video-call cover cannot carry bulk transfers at line rate undetectably (RFC 0003 §4) |
 
 ### 13.3 Risk register (top items)
 
 | Risk | Likelihood | Impact | Response |
 |---|---|---|---|
-| Transport blocked or classified faster than shipped | High | High | Keep transport and wire-profile replacement independent of pools and payments; A vs B decided by RFC 0002 §5 evidence; plug-in slot (C3) under A |
-| B's new packet protocol has a flaw (nonce reuse, replay, loss-recovery bug) | Medium | High | Under B only: maintainer-led security review (Phase 5); established primitives only (D8); E4 counted in the decision |
+| Cover profile blocked or classified faster than shipped | High | High | Keep profile and model replacement independent of pools and payments; models are data (RFC 0003 §5); profiles decided by RFC 0002 §5 evidence; plug-in slot (C3) |
+| Cover model drifts from its upstream (browser or app update) and becomes a unique fingerprint | High | High | Named model owners and update cadence (O23); fidelity tests (O27) |
+| Cover itself blocked or throttled nationally (e.g. a call service) | Medium | High | Imitate generic browser WebRTC or HTTPS, not a single restricted app; multiple profiles |
 | Observation gamed by probe-aware members | Medium | High | O8, O9; Phase 3 study |
 | Operator legal exposure deters members (A10) | High | High | O13 |
 | Sybil flood dilutes honest members | Medium | High | §9; admission and economics |
@@ -593,7 +606,7 @@ Maintainer choices are recorded below. They do not waive maintainer-led security
 
 ### 13.4 Evidence limits
 
-The cited studies and library documentation do not establish that either transport works against real censorship or that the proposed Rust integrations are suitable. No A/B prototype, NAT success measurement, failover measurement or external security review exists. Budgets and observer parameters are proposals, not measured results; chain-specific claims remain open under O1.
+The cited studies and library documentation do not establish that any cover profile works against real censorship or that the proposed Rust integrations are suitable. No cover-profile prototype, NAT success measurement, failover measurement or external security review exists. Budgets and observer parameters are proposals, not measured results; chain-specific claims remain open under O1.
 
 ## 14. References
 
@@ -602,6 +615,9 @@ The cited studies and library documentation do not establish that either transpo
 - Frolov & Wustrow, *The use of TLS in Censorship Circumvention*, NDSS 2019 — https://www.ndss-symposium.org/ndss-paper/the-use-of-tls-in-censorship-circumvention/
 - OONI et al., *Iran technical multistakeholder report* (Sep–Oct 2022) — https://ooni.org/post/2022-iran-technical-multistakeholder-report/
 - OONI, *Russia blocks amid the Russia-Ukraine conflict* (Mar 2022) — https://ooni.org/post/2022-russia-blocks-amid-ru-ua-conflict/
+- hyperion-cs, *[Russia] Censor has a new method of blocking*, net4people/bbs#490 (Jun 2025) — https://github.com/net4people/bbs/issues/490
+- Bocovich et al., *Snowflake, a censorship circumvention system using temporary WebRTC proxies*, USENIX Security 2024 — https://www.usenix.org/conference/usenixsecurity24/presentation/bocovich
+- Barradas, Santos & Rodrigues, *Effective Detection of Multimedia Protocol Tunneling using Machine Learning*, USENIX Security 2018 — https://www.usenix.org/conference/usenixsecurity18/presentation/barradas
 - Xue et al., *Bypassing Tunnels: Leaking VPN Client Traffic by Abusing Routing Tables*, USENIX Security 2023
 - Tailscale, *How NAT traversal works*
 - iroh and iroh-relay documentation and READMEs; pkarr README; ZF FROST README; gotatun README

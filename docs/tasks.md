@@ -1,21 +1,22 @@
 # Implementation tasks
 
-Epics derived from [RFC 0001](rfcs/0001-overnet-architecture.md) §11 and [RFC 0002](rfcs/0002-osp-transport-selection.md). `§N` refers to RFC 0001 and `0002 §N` to RFC 0002. Near-term epics are detailed; later epics get refined when their phase starts. A failed done criterion changes the design (O#) and is not waived.
+Epics derived from [RFC 0001](rfcs/0001-overnet-architecture.md) §11, [RFC 0002](rfcs/0002-osp-transport-selection.md) and [RFC 0003](rfcs/0003-cover-protocols.md). `§N` refers to RFC 0001, `0002 §N` to RFC 0002 and `0003 §N` to RFC 0003. Near-term epics are detailed; later epics get refined when their phase starts. A failed done criterion changes the design (O#) and is not waived.
 
 | Epic | Phase | Depends on |
 |---|---|---|
 | [Spec lock](#spec-lock) | 0 | — |
 | [OSP core](#osp-core) | 0–2 | Spec lock (O15) |
 | [NAT lab](#nat-lab) | 1 | — |
-| [Transport A](#transport-a) | 2 | OSP core |
-| [Transport B](#transport-b) | 2 | OSP core, NAT lab |
-| [DR-1 evaluation](#dr-1-evaluation) | 2 | Spec lock (O22), Transport A, Transport B |
-| [Client](#client) | 2 | Transport A or Transport B |
+| [Teleconf cover](#teleconf-cover) | 2 | OSP core, NAT lab |
+| [HTTPS and HTTP/3 covers](#https-and-http3-covers) | 2 | OSP core |
+| [Cover selection](#cover-selection) | 2 | OSP core |
+| [DR-1 evaluation](#dr-1-evaluation) | 2 | Spec lock (O22), Teleconf cover, HTTPS and HTTP/3 covers |
+| [Client](#client) | 2 | Teleconf cover or HTTPS and HTTP/3 covers |
 | [Pool state](#pool-state) | 3 | Spec lock |
 | [Observation](#observation) | 3 | Pool state, DR-1 |
 | [Pool signing](#pool-signing) | 3–4 | Pool state |
 | [Payment rail](#payment-rail) | 4 | Spec lock (O1, O2), Pool signing |
-| [Node daemon](#node-daemon) | 2–4 | Transport A or Transport B, Pool state, Observation, Pool signing, Payment rail |
+| [Node daemon](#node-daemon) | 2–4 | A selected cover profile, Pool state, Observation, Pool signing, Payment rail |
 | [Adversarial review](#adversarial-review) | 5 | DR-1 evaluation, Payment rail, Node daemon |
 | [NixOS module](#nixos-module) | future | Node daemon |
 
@@ -31,6 +32,8 @@ Settle the decisions that block Phase 1–2 work.
 - [x] Choose deterministic CBOR via `minicbor` for Rust signed structures (O15); enforce the strict profile in implementation.
 - [x] Approve E1–E3, classifier panel, held-out corpus and tie-break (O22) as maintainer.
 - [x] Confirm observer defaults `k=8`, `θ=5`, `m=3` (D9), pending Phase 3 validation.
+- [x] Withdraw Alternative B; carry OSP only inside widely used cover protocols (R11, RFC 0003).
+- [ ] Re-approve O22 for cover profiles, including the multimedia-tunnel classifier and per-cover benign controls (0002 §5).
 
 **Done:** maintainer sign-off; every O# has an owner and target phase.
 
@@ -39,7 +42,7 @@ Settle the decisions that block Phase 1–2 work.
 Finish the transport-independent, sans-IO OSP core (§6.3, §6.5, §6.9). Today it has frame and control types, version negotiation and a fail-closed `Session` lifecycle.
 
 - [ ] Entitlement verifier trait: pool id, validity window, replay; maps to `AUTH_FAILED` codes (§6.5, §7.1).
-- [ ] Transcript-binding input to negotiation so the OSP hello is bound to the secure channel (O3).
+- [ ] Transcript-binding input to negotiation so the OSP hello is bound to the cover's secure channel (O3).
 - [ ] Per-stream and per-session flow-control credit accounting.
 - [ ] Stream and datagram state: open, data, close, reset; datagram size limit per path.
 - [ ] Anti-replay window over per-session packet numbers.
@@ -61,44 +64,53 @@ Replace [U] NAT claims with data (§5.3, Phase 1).
 
 **Done:** measured direct and relayed rates per NAT pair; D5 updated in RFC 0001.
 
-## Transport A
+## Teleconf cover
 
-Bind `osp-core` to standard transports (0002 §3).
+OSP inside a WebRTC video call (V-M, V-D, V-T; 0003 §4).
 
-- [ ] C1: iroh/QUIC adapter carrying OSP streams and datagrams.
-- [ ] C2: rustls TLS 1.3 over TCP with a stream multiplexer.
-- [ ] C3: plug-in transport trait (interface only).
-- [ ] Channel binding via TLS exporter (O3).
-- [ ] Unauthenticated-probe behavior (O4) and fingerprint options (O5).
-- [ ] Manifest-driven transport selection with stagger; no fallback below declared minimums (R14).
+- [ ] Pick the first cover model (browser libwebrtc release or domestic app) and its owner (O23); capture reference traffic.
+- [ ] Compare `str0m` and `webrtc` DTLS, STUN and RTP fingerprints against the model; no Pion-style quirks such as HelloVerifyRequest (O27).
+- [ ] Signaling without a coordinator: ICE credentials and DTLS fingerprint via manifest and entitlement (O24).
+- [ ] V-M carriage: OSP frames as RTP video frames, NACK/RTX repair, extra reliability only if needed (O25).
+- [ ] Shaper: congestion-controlled rate within the model envelope; two-way and viewer modes; idle and call-duration behavior (O26).
+- [ ] V-D data-channel carriage for comparison.
+- [ ] V-T: TURN over TLS 443 on reachable members, using NAT lab results.
+- [ ] Unauthenticated-probe behavior matches the model (O4).
 
-**Done:** OSP sessions run over C1 and C2 in the lab with identical `osp-core` code.
+**Done:** OSP sessions run over V-M, V-D and V-T in the lab with identical `osp-core` code; new protocol elements are listed for E4.
 
-## Transport B
+## HTTPS and HTTP/3 covers
 
-Prototype a new packet design over an established channel (0002 §4).
+OSP inside browser-like HTTPS and HTTP/3 (H-R, H-D, Q; 0003 §3).
 
-- [ ] B-1 packet format over `snow`: connection IDs, packet numbers as nonces, replay window.
-- [ ] Loss detection, retransmission, congestion control and pacing (written or adapted).
-- [ ] Path validation on address change.
-- [ ] Probe silence for unknown profiles; trial-processing cost (O21).
-- [ ] NAT traversal and relaying feasibility using NAT lab results.
-- [ ] Choose and model the B-2 imitation target, with an owner (O21).
+- [ ] Browser-identical TLS ClientHello via `boring` or a rustls option; measure against the model (O5, O27).
+- [ ] H-R borrowed-identity server and H-D own-domain HTTP/2 or WebSocket carriage.
+- [ ] Q: HTTP/3 with a browser-like QUIC Initial.
+- [ ] C3: plug-in cover trait (interface only).
+- [ ] Channel binding via TLS exporter (O3); unauthenticated-probe behavior (O4).
 
-**Done:** OSP sessions run over B-1 (and B-2 if modeled) in the lab; the new protocol elements are listed for E4.
+**Done:** OSP sessions run over H-R, H-D and Q in the lab with identical `osp-core` code.
+
+## Cover selection
+
+Shared by all cover epics (0003 §5).
+
+- [ ] Manifest-driven profile and model selection with stagger and local per-network success history; no fallback below declared minimums (R14).
+- [ ] Bounded interference response (reconnect, rotate, switch) drawn from the model's behavior.
+- [ ] Cover models as versioned data, updatable without changing `osp-core`.
 
 ## DR-1 evaluation
 
-Produce the evidence for DR-1 (0002 §5–§6, Phase 2).
+Produce the evidence for DR-1: which cover profiles ship (0002 §5–§6, 0003 §6, Phase 2).
 
 - [ ] Lab harness holding endpoints, workloads and network conditions constant.
-- [ ] Classifier panel and held-out corpus from Spec lock.
-- [ ] Fault injection: loss, RTT, path change, transport block, exit loss.
+- [ ] Classifier panel (including a multimedia-tunnel classifier) and held-out corpus with per-cover benign controls from Spec lock.
+- [ ] Fault injection: loss, RTT, path change, cover block, freeze after N packets, exit loss.
 - [ ] Metrics: detection and false-positive rates with confidence intervals, handshake success, interruption, stream preservation, goodput.
 - [ ] Fault tests for no fail-open, no downgrade and no new charge.
 - [ ] Apply the E1–E4 rule; record the outcome in RFC 0002 §6 and summarize it in RFC 0001 §6.4.
 
-**Done:** DR-1 resolved as A, B or neither. No claim is made about real national firewalls.
+**Done:** DR-1 resolved as a set of primary and fallback profiles, or none. No claim is made about real national firewalls.
 
 ## Client
 
@@ -106,7 +118,7 @@ Local client for end users (§6.5, §7.1).
 
 - [ ] Local proxy (SOCKS5 and HTTP CONNECT); name resolution on the exit.
 - [ ] Invite parsing, manifest verification, subset selection and failover (§5.2, §6.9).
-- [ ] Fail-closed proxy behavior; user-visible active transport.
+- [ ] Fail-closed proxy behavior; user-visible active cover profile.
 - [ ] Leak tests (DNS, IPv6, routing); decide TUN timing (O18).
 
 **Done:** the client survives the DR-1 evaluation fault suite without fail-open.
@@ -129,7 +141,7 @@ Local client for end users (§6.5, §7.1).
 Uptime evidence on real nodes (§8, Phase 3).
 
 - [ ] Probe entitlement that grants no traffic and creates no charge.
-- [ ] Probe over the DR-1 transport with a challenge bound to a fresh chain value.
+- [ ] Probe over a DR-1 cover profile with a challenge bound to a fresh chain value.
 - [ ] Signed reports, gossip and the rotating collector.
 - [ ] Egress canary (O8) and probe indistinguishability study (O9).
 - [ ] Tune parameters and seed timing on a multi-node testbed (O16).
@@ -173,7 +185,7 @@ FROST-Ed25519 for the pool key (§4.3, §7.1).
 
 Security before any pilot (Phase 5).
 
-- [ ] External review of the OSP and crypto composition, and of B's packet protocol if selected.
+- [ ] External review of the OSP and crypto composition, and of cover carriage and shaping.
 - [ ] External review of the treasury contract.
 - [ ] Sybil and collusion simulations (§9).
 - [ ] Red-team active probing and enumeration (L4).
