@@ -14,7 +14,7 @@ Terms used in [RFC 0001](0001-overnet-architecture.md) and [RFC 0002](0002-osp-t
 | **Observer** | A member sampled for a slot to probe a target member and sign a report | §8.2 |
 | **Verdict** | A slot is *up* iff ≥ `θ` of the `k` assigned observers report success | §8.2 |
 | **Slot / epoch** | 5-minute measurement unit anchored to the chain clock / 24 h accounting period (288 slots) | §4.1, §8.2 |
-| **Payout root** | Merkle root of `(member, epoch, amount)` co-signed by `t` members; members pull their claims | §7.4 |
+| **Payout root** | Merkle root of `(pool_id, epoch, member, amount)` authorized by the pool's `t`-of-`n` multisig; members make one-time pull claims | §7.2, §7.4 |
 | **Threshold `t`** | Number of member signatures needed for pool actions (entitlements, manifests, payouts, admission) | §4.1 |
 | **`pool_id` / pool key** | FROST-Ed25519 threshold group public key; signs manifests and entitlements | §4.1, §4.3 |
 | **Manifest** | Pool-signed list of members, parameters, transports or wire profiles, and minimum versions. Expires within 7 days | §4.1 |
@@ -35,7 +35,7 @@ Terms used in [RFC 0001](0001-overnet-architecture.md) and [RFC 0002](0002-osp-t
 | **`PaymentRail`** | Abstract chain interface: payment verification, clock, randomness seed, payout publication, claims | §7.2 |
 | **Free pool / paid pool** | Pool with self-generated access keys and no revenue / pool selling entitlements (default) | §4.2 |
 | **Admission** | Unpaid pre-admission observation (≥ 3 epochs), then a `t`-of-`n` vote; the only gate before uptime pay | §4.4 |
-| **Bond** | Asset locked by a member; slashed only for provable faults, never netted against payouts | §4.4 |
+| **Bond** | Fixed per-pool Toncoin amount locked by a member; slashed only for provable equivocation, never netted against payouts | §4.4, O6 |
 | **Probe / probe entitlement** | Observer's authenticated handshake plus fresh challenge / a certificate that grants no traffic and costs nothing | §8.2 |
 | **Invite blob** | Out-of-band bootstrap data: `pool_id`, manifest hash, member IDs and address hints | §5.2 |
 | **Reachable peer** | A member that accepts inbound connections; may volunteer relay and rendezvous service | §5.1 |
@@ -45,7 +45,7 @@ Terms used in [RFC 0001](0001-overnet-architecture.md) and [RFC 0002](0002-osp-t
 | **Issuer** | Any member that verifies a payment and coordinates FROST signing of one entitlement | §3.1, §7.1 |
 | **Node identity / settlement key** | Ed25519 network key (iroh EndpointId) / separate per-member key for the rail | §4.3 |
 | **Easy / hard NAT, CGNAT** | Endpoint-independent / endpoint-dependent mapping, and carrier-grade NAT; determine direct vs relayed paths | §5.3 |
-| **Challenge window** | Period in which members may refuse to co-sign a payout root that does not match recomputed verdicts | §7.4 |
+| **Challenge window** | One-epoch approval period for a payout root; members may withhold approval or submit objective equivocation proof before claims unlock | §7.4 |
 | **Dust** | Rounding remainder of an epoch's revenue, carried into the next epoch | §7.4 |
 | **E1–E4** | Predeclared evaluation budgets: detection, interruption, goodput, review surface | 0002 §5 |
 | **R# / A# / D# / O# / L#** | Requirement / assumption / proposed choice / open decision / stated limit | §0 |

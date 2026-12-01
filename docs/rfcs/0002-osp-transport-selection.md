@@ -102,7 +102,7 @@ B is a family. The two members that must be tested separately are **B-1, unshape
 
 **Costs and limitations (B)**
 
-- Overnet owns every new protocol component, so the review surface (packet format, state machines, loss and congestion control, nonce schedule, replay handling) is largest, and the design needs external review (Phase 5).
+- Overnet owns every new protocol component, so the security-analysis surface (packet format, state machines, loss and congestion control, nonce schedule, replay handling) is largest and needs maintainer-led review (Phase 5).
 - Benefits are possible, not demonstrated: no ClientHello, SNI or library fingerprint; a probe-silent responder by construction; the wire image can change without touching the OSP core.
 - The wire profile must be distributed before connecting, so every profile change reaches clients through the manifest (O21).
 - B-1 may be classified as a "fully encrypted" flow [V]. B-2 needs a named model, plus someone who tracks it as the model changes (O21).
@@ -119,9 +119,11 @@ Compare A/C1, A/C2, B-1 and B-2 in a lab against ordinary traffic controls. Hold
 | E1 | Detection upper 95% confidence bound ≤ 10% at false-positive rate ≤ 1% for each predeclared classifier |
 | E2 | Same-exit interruption p95 ≤ 5 s and p99 ≤ 15 s; different-exit p95 ≤ 10 s; handshake success ≥ 99% clean and ≥ 95% at 5% loss / 150 ms RTT; full stream preservation within `T_hold` if RM1 is claimed |
 | E3 | Median clean-link goodput ≥ 75% of the direct lab path |
-| E4 | Report the number of new protocol elements requiring external review |
+| E4 | Report the number of new protocol elements requiring dedicated security analysis |
 
 An alternative is eligible only if it meets E1–E3 for every workload. If only one is eligible, select it. If both are eligible, prefer the one with detection at least five percentage points lower; otherwise prefer the smaller E4 review surface. If neither qualifies, select neither and leave R11 open. Do not relax budgets after seeing results. Passing this lab evaluation is not evidence of resistance to real or adaptive censors (L3, L17).
+
+**Maintainer-approved Spec-lock decision:** retain E1–E3 and the tie-break above. The project maintainer owns approval of the evaluation. Pre-register a panel containing (1) protocol/handshake fingerprint rules, (2) fixed DPI/rule-based signatures, and (3) a statistical flow classifier using packet direction, size and timing only, trained on a separate corpus. Pin each implementation and configuration before collecting held-out data. Split by full capture session, endpoint pair and network condition, not by packets from the same flow. Use independent sessions as the statistical unit. Collect at least 300 independent tunnel sessions per alternative/workload/condition and at least 299 independent benign controls per workload/condition. With zero false positives, 299 controls give a one-sided exact 95% upper bound below 1%. Set any larger sample size before collection using a power analysis; report a failing observed rate rather than extending or tuning the held-out sample to pass. The maintainer must approve the panel and corpus before Phase 2.
 
 ## 6. Decision record DR-1 (O19): client↔exit transport alternative
 
@@ -137,7 +139,7 @@ An alternative is eligible only if it meets E1–E3 for every workload. If only 
 | Consequence if B | A transport and NAT-traversal design must be specified and externally reviewed before any build; `iroh` remains for the pool control plane (D2) |
 | Consequence if neither | R11 stays open; honest statement that no tested design meets the budgets |
 
-**Evidence still needed:** lab results; A's transport customization and unauthenticated-probe behavior; B's packet, loss-recovery and NAT-traversal design; secure-channel binding (O3); and external review capacity. Sign off on the budgets and test methodology before Phase 2 (O22).
+**Evidence still needed:** lab results; A's transport customization and unauthenticated-probe behavior; B's packet, loss-recovery and NAT-traversal design; secure-channel binding (O3); and maintainer review capacity. The maintainer must freeze and approve the budgets and test methodology before Phase 2 (O22).
 
 ## 7. References
 

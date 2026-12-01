@@ -23,15 +23,16 @@ Epics derived from [RFC 0001](rfcs/0001-overnet-architecture.md) §11 and [RFC 0
 
 Settle the decisions that block Phase 1–2 work.
 
-- [ ] Review RFC 0001 and RFC 0002; triage the open list (§13.1).
-- [ ] Decide chain and asset (O1) and treasury custody (O2).
-- [ ] Decide bond size and slashing conditions (O6) and minimum exit policy (O13).
-- [ ] Choose a deterministic encoding for signed structures (O15).
-- [ ] Sign off evaluation budgets E1–E3, classifier panel, held-out corpus and tie-break (O22, 0002 §5).
-- [ ] Confirm observer defaults `k`, `θ`, `m` (D9).
-- [ ] Add a dependency licence and advisory check (e.g. `cargo-deny`) to `nix flake check`.
+- [x] Review RFC 0001 and RFC 0002; assign the project maintainer as accountable owner and triage target phases.
+- [x] Select TON and its native Toncoin for the first pool; volatility is accepted (O1). Validate integration on testnet before real funds.
+- [x] Select TON Core Multisig V2 for treasury custody and a separate, funded Merkle-claims contract with no claim expiry (O2).
+- [x] Set the per-pool bond formula to `B = 2 × C_root`, where `C_root` is the maximum TON amount authorized for one payout root; slash only for provable equivocation on the same pool, epoch and nonce, with slashed TON going to the pool treasury (O6).
+- [x] Set the minimum exit/abuse policy to operator choice; no mandatory legal-review gate (O13).
+- [x] Choose deterministic CBOR via `minicbor` for Rust signed structures (O15); enforce the strict profile in implementation.
+- [x] Approve E1–E3, classifier panel, held-out corpus and tie-break (O22) as maintainer.
+- [x] Confirm observer defaults `k=8`, `θ=5`, `m=3` (D9), pending Phase 3 validation.
 
-**Done:** reviewers sign off; every O# has an owner and target phase.
+**Done:** maintainer sign-off; every O# has an owner and target phase.
 
 ## OSP core
 
@@ -44,7 +45,7 @@ Finish the transport-independent, sans-IO OSP core (§6.3, §6.5, §6.9). Today 
 - [ ] Anti-replay window over per-session packet numbers.
 - [ ] Keepalive, drain and rekey timers driven by an injected clock (no I/O, no wall clock).
 - [ ] Resumption ticket and RM0 (session resumes, streams reset); RM1 behind a feature flag pending O20.
-- [ ] Canonical wire encoding for frames, per O15.
+- [ ] Canonical CBOR encoding for signed structures and OSP frames using `minicbor`, per O15.
 - [ ] Property tests for fail-closed (R13), no-downgrade (R14) and no-charge (R15) invariants; fuzz the frame decoder.
 
 **Done:** every §6.5 failure condition has a test; the decoder fuzzes clean; the crate stays I/O-free.
@@ -149,10 +150,11 @@ FROST-Ed25519 for the pool key (§4.3, §7.1).
 
 `overnet-rail` against a testnet only (§7.2, Phase 4).
 
-- [ ] `PaymentRail` trait and an EVM adapter (`alloy`) for the O1 chain.
-- [ ] Treasury contract per O2.
+- [ ] `PaymentRail` trait and a TON adapter for native Toncoin; evaluate `tonlib-rs` and its native build requirements.
+- [ ] TON Core Multisig V2 treasury and dedicated payout/bond contract per O2; maintainer-led security review before real funds.
+- [ ] Set `C_root` and the resulting numeric bond `B` in TON at pool genesis; keep both fixed while members are active.
 - [ ] End-to-end flow: pass → entitlement → epoch root → claim.
-- [ ] Challenge window handling for mismatched payout roots.
+- [ ] One-epoch challenge window: verify individual root-approval signatures and slash provable equivocation to the pool treasury.
 
 **Done:** deterministic accounting on testnet; no real funds involved.
 

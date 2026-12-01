@@ -21,7 +21,7 @@ Every statement is tagged so reviewers can tell what is binding from what is a p
 
 Evidence tags: **[V]** checked against a source or computation for this RFC; **[K]** background knowledge, not re-verified; **[U]** unverified, needs a spike (§11).
 
-The main unresolved decisions are the A/B transport choice (DR-1, [RFC 0002](0002-osp-transport-selection.md)), the chain and treasury custody (O1–O2), bond and observer parameters (O6, O16), and evaluation budgets (O22).
+The main unresolved decisions are the A/B transport choice (DR-1, [RFC 0002](0002-osp-transport-selection.md)), remaining transport details (O3–O5, O21), and pool/observer validation (O7–O12, O16–O18, O20), plus evaluation results (O22).
 
 ## 1. Summary and non-goals
 
@@ -74,8 +74,8 @@ The requirements below capture the brief and subsequent review constraints. A1 r
 | ID | Assumption |
 |---|---|
 | A1 | No dedicated coordinator is required; members may perform coordination functions. |
-| A2 | One asset per pool. A stable-value asset is preferred to avoid price volatility between sale and payout. A different asset means a different pool. |
-| A3 | A single **EVM-class rail** with block timestamps and finality of minutes is used for pool treasury, pass purchases and payout claims. The chain is **not chosen** (O1); the design hides it behind a `PaymentRail` boundary (§7.2). |
+| A2 | One asset per pool. Stable value is generally preferred, but the first pool uses native Toncoin on TON; the maintainer accepts its price volatility (O1). A different asset means a different pool. |
+| A3 | The first pool uses TON, a non-EVM chain, for treasury, pass purchases and payouts. TON-specific time, finality and message semantics sit behind the `PaymentRail` boundary (§7.2) and must be validated on testnet before real funds. |
 | A4 | Safety needs fewer than `t` colluding members (§4.1). Observer verdict guarantees hold for a colluding observer fraction `f ≲ 0.2` (§8.3). |
 | A5 | Pools have 10–64 members; sampled probing and gossip are feasible at that size. |
 | A6 | Most members are home machines behind consumer NAT; a minority have a public IP or IPv6 reachability [K]. |
@@ -141,7 +141,8 @@ A **pool** is identified by `pool_id` = a threshold group public key (D3). It ha
 | Epoch / slot | 24 h = 288 slots of 5 min | Slot index derived from the chain clock (§8.2), not local clocks |
 | Observers `k`, verdict threshold `θ`, attempts `m` | 8, 5, 3 | D9; §8.3 |
 | Pre-admission observation | ≥ 3 epochs, **unpaid** | §4.4; a gate, not a payout rule |
-| Bond | O6 | Pool asset, locked while a member; never netted against payouts (§4.4, §7.4) |
+| Bond `B` | `2 × C_root` TON | Same fixed amount for every member in a pool; `C_root` is its configured maximum per-root funding amount (O2, O6) |
+| Maximum payout-root funding `C_root` | Pool parameter, fixed at genesis | Claim contract will reject funding or claims above this per-root cap (O2) |
 | Admission cap | ≤ `max(1, ⌊0.05·n⌋)` per epoch | D11 |
 | Diversity cap | ≤ 20% of members per ASN, 1 member per public IP | D11; L6 |
 | Min publicly reachable members | ≥ 3 (D5 reachability policy) | §5.3 |
@@ -161,7 +162,7 @@ A **pool** is identified by `pool_id` = a threshold group public key (D3). It ha
 1. **Genesis.** Founders run a DKG (FROST, RFC 9591 [V: FROST README]) to create the group key, then create the treasury on the rail.
 2. **Operation.** Epochs repeat: collect verdicts, ratify results, publish payout root (§7.4).
 3. **Membership change.** Join/eject needs a `t`-of-`n` vote. The pool key should stay stable across changes, which needs share refresh/resharing. `frost-core` documents DKG and refresh [V]; **resharing to a changed member set was not verified** (O7).
-4. **Exit/removal.** Voluntary exit after notice; a member with zero verified slots for 30 consecutive epochs is auto-pruned, bond returned (D11).
+4. **Exit/removal.** Voluntary exit after notice; a member with zero verified slots for 30 consecutive epochs is auto-pruned, with the bond returned after their outstanding root-challenge windows close (D11).
 
 **Key separation (D1, D3):** node identity Ed25519 (iroh EndpointId [V]); per-member settlement key for the rail; pool group key (FROST-Ed25519) for entitlements and manifests. Settlement keys are never shared with the node's network identity.
 
@@ -175,7 +176,7 @@ A **pool** is identified by `pool_id` = a threshold group public key (D3). It ha
 | 2. Observation first | The candidate is probed like a member for ≥ 3 epochs **before** any vote. These epochs are **unpaid**: a candidate is not a member and holds no share |
 | 3. Vote | `t`-of-`n` signatures; caps and diversity rules (§4.1) checked by every voter |
 | 4. Activation | Membership takes effect at the next epoch boundary after ratification. **From that epoch on, payout is strictly by observed uptime (§7.4).** There is no probation weight, ramp, multiplier, escrow or delayed share. Admission is the only gate; it is applied *before* membership, never as a modifier of a member's share |
-| Bond | Locked at join, returned on exit. It may be slashed only for a *provable fault* (e.g. equivocation, key compromise); the slash is taken from the bond and never from, or as an adjustment to, payouts. Size and slashing conditions are O6 |
+| Bond | Each member locks the pool's fixed `B` at join. It is returned on exit after any root-challenge windows they participated in close. Slash only for provable equivocation; slashing never changes payout calculations. See O6. |
 
 ## 5. Discovery, bootstrap and NAT reachability
 
@@ -298,7 +299,7 @@ Failure codes stay coarse so they do not serve as a probing oracle (O4).
 
 ### 6.7 Crypto policy (D8)
 
-No new primitives, no novel handshakes, under either alternative. The secure channel must be an existing, reviewed construction: QUIC-TLS 1.3 for A over C1, TLS 1.3 (rustls) for A over C2, and for B a standard Noise pattern (`snow`) or the TLS 1.3 handshake with its packet-protection keys (rustls `quic`). B's *packet protocol* is new even though its cryptography is not; its nonce schedule and replay handling are therefore in scope for external review. The exact construction and its channel binding to the entitlement are O3. Any change goes through external review (Phase 5).
+No new primitives, no novel handshakes, under either alternative. The secure channel must use an existing standardized construction: QUIC-TLS 1.3 for A over C1, TLS 1.3 (rustls) for A over C2, and for B a standard Noise pattern (`snow`) or the TLS 1.3 handshake with its packet-protection keys (rustls `quic`). B's *packet protocol* is new even though its cryptography is not; its nonce schedule and replay handling are therefore in scope for maintainer-led security review. The exact construction and its channel binding to the entitlement are O3. Any change goes through maintainer-led security review (Phase 5).
 
 ### 6.8 Privacy (what each party sees)
 
@@ -345,7 +346,7 @@ sequenceDiagram
   participant W as Rail (pool asset)
   participant M as Any member (issuer)
   participant E as Exit
-  C->>W: pay treasury, memo = entitlement pubkey + duration
+  C->>W: transfer Toncoin to pool treasury; retain the TON transaction reference
   C->>M: request pass (payment ref)
   M->>M: verify on rail, run t-of-n FROST signing
   M-->>C: entitlement certificate + subset manifest
@@ -373,35 +374,40 @@ The rail is an abstract interface so the chain choice (O1) does not leak into pr
 | `verify_payment(ref) → {asset, amount, memo, finality}` | Pass issuance |
 | `clock() → (height, time)` | Epoch and slot anchoring |
 | `randomness_seed(slot) → finalized_seed` | Observer assignment from a seed unavailable when the slot opens (A9) |
-| `publish_payout_root(pool, epoch, root, member_sigs)` | Epoch result |
-| `claim(pool, epoch, member, amount, proof)` | Pull-payment claim |
+| `publish_payout_root(pool, epoch, nonce, root, total, approvals)` | Multisig-authorized epoch result; the contract fixes one nonce and accepts at most one root per pool and epoch |
+| `claim(pool, epoch, member, amount, proof)` | One-time pull claim from the funded claims contract; no expiry |
 | `treasury_balance(pool)` | Sanity checks |
 
-**Chain criteria** (O1): finality in minutes; claim fee ≪ typical payout; light-client verifiability; availability in target regions; a stable-value asset (A2); programmable treasury. Candidate families and chain-specific facts are **not verified** here.
+**O1 decision:** TON and its native asset, Toncoin, are selected for the first pool; the primary client market is Russia, and the maintainer accepts Toncoin's volatility. TON's official site describes sub-second finality and Telegram integration, but this is not independent evidence of availability to the target clients. Test wallet/RPC reachability, chain-clock and finality semantics, observer-seed suitability, claim fees and payout behavior on TON testnet. No real funds are in scope before the payment path is reviewed.
 
-**Treasury custody (O2):** on an EVM-class rail the simplest auditable option is a contract wallet holding the member set and verifying `t`-of-`n` ECDSA signatures from member settlement keys over the payout root. Alternatives: threshold ECDSA (`cggmp21`, young [U]) or FROST over secp256k1 with an on-chain verifier [U]. Entitlements (off-chain only) use FROST-Ed25519 (D3). The two mechanisms are intentionally separate.
+**Treasury custody (O2):** use TON Core's Multisig V2 as the treasury, pinning the upstream revision without modifications. It uses order-based `t`-of-`n` approvals, and its orders can contain arbitrary actions, so signers must inspect each complete order. A dedicated Overnet claims contract receives epoch funding and accepts root-publication calls authorized by the configured Multisig V2 wallet. The contract fixes one nonce per `(pool_id, epoch)`, accepts exactly one root for that context, enforces the per-root cap `C_root`, verifies Merkle claims, and prevents duplicate claims. Leaves commit to `(pool_id, epoch, member, amount)`; the sum of claimable leaves cannot exceed the funded root total. Claims do not expire, and unclaimed balances remain in the contract. The contract also escrows member bonds and routes proven slashes to the pool treasury. Root approvals must include domain-separated, individually verifiable signatures by `t` current member keys over `(pool_id, epoch, nonce, root, total)`; the contract records them for equivocation proofs. A threshold aggregate signature alone cannot prove which member equivocated. Do not expose arbitrary withdrawal actions from the claims contract. The newer Tolk/Acton reference port is not used on TON mainnet. Entitlements (off-chain only) continue to use FROST-Ed25519 (D3).
 
 ### 7.3 Pricing and revenue recognition
 
 - Pass price and length are pool parameters (D). No refunds (R7: best effort).
-- Revenue for epoch `e`: `R_e = Σ_passes a_i · overlap(pass_i, e) / duration_i`, i.e. a pass's amount accrues **linearly over its validity** (members are paid for the period they actually stand by). Integer arithmetic in base units with a deterministic rounding rule (§7.4).
+- Gross revenue for epoch `e`: `G_e = Σ_passes a_i · overlap(pass_i, e) / duration_i`, i.e. a pass's amount accrues **linearly over its validity** (members are paid for the period they actually stand by). Integer arithmetic in base units with a deterministic rounding rule (§7.4).
+- The pool fixes the numeric per-root cap `C_root` in TON at genesis. Revenue above the cap is carried forward, not discarded or paid from an oversized root.
+- Pass prices and sales volume are pool parameters, so the RFC cannot set one global TON scalar for every pool. Each pool must choose `C_root` from its revenue limits and lock both `C_root` and `B = 2 × C_root` before admitting members.
 
 ### 7.4 Same-asset uptime-only payout (R5, R6; D10, D13)
 
-For epoch `e`, member `m` with verified up-slots `u_{m,e}` (0…288), pool total `P_e = Σ u_{m,e}`:
+For epoch `e`, member `m` with verified up-slots `u_{m,e}` (0…288), pool total `P_e = Σ u_{m,e}`, available revenue `A_e = G_e + carry_{e-1}`, and payout budget `budget_e = min(A_e, C_root)` when `P_e > 0` and a root is approved (otherwise `budget_e = 0`):
 
 ```
-payout_{m,e} = floor( R_e × u_{m,e} / P_e )          (u128 integer math)
-dust_e       = R_e − Σ_m payout_{m,e}                 (carried into R_{e+1})
-if P_e = 0:  R_e rolls over in full
+payout_{m,e} = floor( budget_e × u_{m,e} / P_e )      (u128 integer math)
+root_total_e = Σ_m payout_{m,e}
+carry_e      = A_e − root_total_e
+if P_e = 0:  carry_e = A_e
 ```
 
 - The only per-member input is `u_{m,e}`, observer-verified up-slots after admission (§4.4). Traffic, client choice, node capacity, member age, bond size, probation or vesting status and any ramp or multiplier are **not inputs** (R6).
+- The claim contract is funded exactly `root_total_e`, with `root_total_e ≤ budget_e ≤ C_root`. Excess revenue and integer-division dust remain in the treasury and are credited to the next epoch.
+- If no root is approved during the window, no amount is paid and `carry_e = A_e`.
 - A member's first paid epoch is the first epoch after activation. Slots before activation, including pre-admission observation, earn nothing because the node was not yet a member; after activation nothing is withheld or delayed.
 - Penalties never alter this formula. A provable fault is handled only by bond slashing and removal (§4.4, O6).
 - Payout is in the **treasury's own asset** (R5): no swap, no price oracle.
-- Results are published as a **Merkle root** of `(member, epoch, amount)`; members **pull** their claim and pay the claim fee (D13). Pools may batch several epochs per claim.
-- A **challenge window** lets any member refuse to co-sign (or object to) a root that does not match the recomputed verdicts. The window checks aggregation, **not truth**: the chain cannot verify "was up" (L8).
+- Results are published as a **Merkle root** of `(pool_id, epoch, member, amount)`; members **pull** a one-time claim from the funded claims contract and pay the claim fee (D13). Claims do not expire; unclaimed funds remain locked.
+- A one-epoch (24-hour) approval/challenge window opens with a root proposal; members may withhold approval for a root that does not match recomputed verdicts. The first root with `t` valid individual approvals becomes canonical for that epoch, but claims remain locked until the window closes. Anyone may submit two individually verifiable signatures from one member for distinct roots with the same `(pool_id, epoch, nonce)`; the contract verifies this equivocation and transfers that member's full bond to the pool treasury. This proves conflicting approvals, **not which root reflects truth**: the chain cannot verify "was up" (L8).
 
 ## 8. Observation: uptime evidence
 
@@ -453,7 +459,7 @@ Linear uptime payout rewards creating identities (L6). **Identity cannot be boun
 |---|---|---|
 | Many identities on one machine | 1 member per public IP; reflexive address visible to observers [U] | Many cheap VPS (cost of ≥ 1 host per identity, the intended economic floor) |
 | Many identities across providers | ≤ 20% per ASN; admission cap per epoch; supermajority admission; bond | ASN data is spoofable by provider-hopping [K]. L6 stands |
-| Hit-and-run (join, earn, leave) | Unpaid observation before admission; admission cap; bond (provable faults only, separate from payout math) | An admitted member earns by uptime from its first epoch and may leave at any time; the attacker's cost is the unpaid observation period plus the bond's opportunity cost. No payout-side penalty exists (R6). Residual: L6 |
+| Hit-and-run (join, earn, leave) | Unpaid observation before admission; admission cap; bond (equivocation only, separate from payout math) | An admitted member earns by uptime from its first epoch and may leave at any time; the attacker's cost is the unpaid observation period plus the bond's opportunity cost. No payout-side penalty exists (R6). Residual: L6 |
 | Forge uptime for dead/fake nodes | `θ`-of-`k` verdict with unpredictable observers | Needs ≥ `θ` colluders per slot (§8.3) |
 | Deny live competitors | Same quorum | Needs ≥ `k−θ+1` colluders |
 | Treasury theft | `t`-of-`n` custody | **≥ `t` colluders control the treasury (L7)** |
@@ -473,8 +479,8 @@ These are candidates, not locked dependencies. Recheck API fitness, maintenance,
 | Transport A | `iroh`/QUIC and, if needed, TLS 1.3 over TCP with a multiplexer | Fingerprinting, customization and probe behavior |
 | Transport B | Established handshake/AEAD such as Noise (`snow`) or TLS key material; Overnet owns packet handling | Nonce/replay discipline, loss recovery, congestion control and NAT traversal need design and review |
 | Pool signing | FROST-Ed25519 for pool manifests and entitlement certificates | Resharing when membership changes (O7); treasury custody is separate (O2) |
-| Payment rail | A Rust EVM client such as `alloy`, if O1 confirms an EVM-class rail | Chain, light-client verification and custody are undecided |
-| Encoding and storage | Deterministic CBOR or another canonical format; embedded KV or SQLite | Signed data requires canonical encoding (O15); persistence model is unspecified |
+| Payment rail | `tonlib-rs` (`tonlib-client`/`tonlib-core`) as the initial TON client candidate; it wraps `tonlibjson` | Native C++/CMake dependencies; validate node trust, finality and RPC behavior. The pure-Rust `tonutils` SDK is newer and its maintainer warns of limited maintenance; do not rely on it for custody without review |
+| Encoding and storage | `minicbor` for deterministic CBOR signed structures; TON contract messages use TON's cell/TL-B/BoC formats | Enforce the signed-structure profile explicitly; canonical CBOR is not automatic. Persistence model is unspecified |
 | Client networking | Local proxy first; TUN device and userspace stack only if TUN is selected (O18) | Platform leak behavior and implementation complexity |
 | Runtime and operations | Tokio, structured logging, configuration and rate-limit libraries | Privacy-preserving logs and dependency review |
 
@@ -484,12 +490,12 @@ Each phase has exit criteria. A failed criterion changes the design (O#) rather 
 
 | Phase | Goal | Work | Exit criteria |
 |---|---|---|---|
-| **0. Spec lock** | Settle decisions | Review of this RFC; resolve O1, O2, O6, D9; **O22 (budgets, panel, corpus, tie-break) before Phase 2**; dependency licence/audit review; choose spike order | Reviewers sign off; open list triaged |
+| **0. Spec lock** | Settle decisions | Review of this RFC; resolve O1, O2, O6, D9; **O22 (budgets, panel, corpus, tie-break) before Phase 2**; choose spike order | Project maintainer signs off; open list triaged |
 | **1. NAT & reachability lab** | Replace [U] with data | Linux network-namespace lab emulating easy, hard (symmetric) and CGNAT with UDP-blocked cases; iroh direct/relayed success matrix; small volunteer sample on real ISPs | Measured direct-vs-relayed rates per NAT pair; required reachable-member ratio (D5) set from data |
 | **2. OSP semantics + A/B alternatives** | Produce the evidence for DR-1 and prove semantics are transport-independent | Compare A/C1, A/C2, B-1 and B-2 under the predeclared lab method in RFC 0002 §5; test transport customization, B feasibility, fault recovery, leaks and kill switches | DR-1 resolved by the RFC 0002 §5 rule (A, B, or neither); no fail-open, no downgrade or new charge in fault-injection tests; probe behavior matches claims. **Does not claim anything about real national firewalls** |
 | **3. Pool state & observation** | Validate §8 | Deterministic simulation of verdicts (k, θ) with churn, correlated outage and collusion; multi-node testbed; compare observed vs ground-truth uptime; define "up" incl. egress canary (O8) | Honest false-down < 1% under measured churn; forge/deny within the §8.3 model; probe-indistinguishability study (O9) |
-| **4. Payment rail on a testnet** | Validate §7 | `PaymentRail` against a **testnet only**; pass → FROST entitlement → epoch root → claim; accounting property tests (sum ≤ R, determinism, dust carry) | Deterministic accounting; no real funds involved |
-| **5. Adversarial review** | Security | External review of OSP/crypto composition and treasury contract; Sybil/collusion simulations; red-team of probing and enumeration | No unresolved high findings; funding limits for any later pilot defined separately |
+| **4. Payment rail on a testnet** | Validate §7 | TON `PaymentRail` against a **testnet only**; Toncoin transfer → FROST entitlement → multisig-authorized payout root → proof-based claim; bond escrow and equivocation challenge; accounting and contract tests (claims sum equals funded root total ≤ `budget_e`, root cap, determinism, overflow/dust carry) | TON clock/finality and claim path validated; deterministic accounting; no real funds involved |
+| **5. Maintainer-led security validation** | Security | Maintainer review of OSP/crypto composition and treasury/claims contracts; Sybil/collusion simulations; red-team of probing and enumeration | No unresolved high findings; funding limits for any later pilot defined separately |
 | **6. NixOS module (future)** | R10 | §12 | Out of scope here |
 
 ## 12. Future NixOS module boundary (R10)
@@ -507,32 +513,48 @@ Specified only so the daemon is designed to be packageable; nothing is built now
 
 ## 13. Open questions, risks and limits
 
-### 13.1 Open decisions
+### 13.1 Decision register
 
-| ID | Question | Needed by |
-|---|---|---|
-| O1 | Which chain/asset for the first pool (A3) | Phase 0 |
-| O2 | Treasury custody: contract multisig vs threshold ECDSA vs on-chain FROST verifier | Phase 0 |
-| O3 | Secure-channel binding per transport: QUIC-TLS exporter vs Noise inside stream; TLS raw public keys vs certificates; for B, how the handshake transcript binds the OSP hello | Phase 2 |
-| O4 | Active-probe resistance mechanism (silent drop, decoy, pre-shared knock) without novel crypto; applies to A and B | Phase 2 |
-| O5 | TLS fingerprint strategy for A over C2; real web server in front for public members | Phase 2 |
-| O6 | Bond size and slashing conditions (provable faults only). Vesting, probation weights, ramps and any other payout modifier are **rejected**: payout is strictly uptime-only after admission (R6) | Phase 0 |
-| O7 | FROST resharing when the member set changes; stable `pool_id` | Phase 4 |
-| O8 | "Up" definition: add an egress canary | Phase 3 |
-| O9 | Probe indistinguishability from client traffic | Phase 3 |
-| O10 | Who pays for relay bandwidth under uptime-only payouts | Phase 1 |
-| O11 | Pool directory and stale-hint recovery without a coordinator | Phase 2 |
-| O12 | Paying from inside a censored network | Phase 5 |
-| O13 | Exit operator liability, minimum exit policy, abuse handling | Phase 0 |
-| O14 | Multi-hop option | Later |
-| O15 | Deterministic encoding for signed structures | Phase 2 |
-| O16 | Validate `n_min` and tune `t`, `k`, `θ`, `m`, seed timing, slot/epoch length and keepalive timers | Phase 3 |
-| O17 | Unlinkable payment→entitlement credentials | Later |
-| O18 | TUN mode in v1 or after proxy mode | Phase 2 |
-| O19 | **DR-1: A or B** (RFC 0002 §6). Undecided; decided by the matched evaluation and rule of RFC 0002 §5, after Phase 2 | Phase 2 results |
-| O20 | Stream recovery: RM0 (session resume, streams reset) or RM1 (explicit stream state, `T_hold`) for v1 (§6.9) | Phase 2 |
-| O21 | For B: wire-profile distribution through the manifest, the cost of trial-processing up to two active profiles before authentication, and, for B-2, which protocol is imitated and who maintains it | Phase 2 |
-| O22 | Reviewer sign-off on budgets E1–E3, the panel, the held-out corpus and the tie-break, before Phase 2 starts (RFC 0002 §5) | Phase 0 |
+The project maintainer is accountable for each O# decision and owns all security reviews and evaluation approvals. No external review or sign-off is required.
+
+| ID | Question or current decision | Owner | Needed by |
+|---|---|---|---|
+| O1 | **Decided:** TON and native Toncoin for the first pool; volatility accepted. Primary client market is Russia. Testnet reachability and payment behavior remain to be validated. | Project maintainer | Phase 0 |
+| O2 | **Decided:** TON Core Multisig V2 holds treasury funds and authorizes root publication. A separate claims contract holds funded epoch balances, enforces the genesis-set `C_root`, verifies one-time Merkle claims, escrows bonds and has no claim expiry. | Project maintainer | Phase 0 |
+| O3 | Secure-channel binding per transport: QUIC-TLS exporter vs Noise inside stream; TLS raw public keys vs certificates; for B, how the handshake transcript binds the OSP hello | Project maintainer | Phase 2 |
+| O4 | Active-probe resistance mechanism (silent drop, decoy, pre-shared knock) without novel crypto; applies to A and B | Project maintainer | Phase 2 |
+| O5 | TLS fingerprint strategy for A over C2; real web server in front for public members | Project maintainer | Phase 2 |
+| O6 | **Decided:** each member posts the same fixed bond `B = 2 × C_root` TON, where `C_root` is the pool's maximum funding amount for one payout root, fixed at genesis. A one-epoch (24-hour) challenge accepts individually verifiable signatures for distinct roots with the same `pool_id`, epoch and nonce; the full bond is slashed to the pool treasury. Vesting, probation weights, ramps and other payout modifiers remain **rejected** (R6). | Project maintainer | Phase 0 |
+| O7 | FROST resharing when the member set changes; stable `pool_id` | Project maintainer | Phase 4 |
+| O8 | "Up" definition: add an egress canary | Project maintainer | Phase 3 |
+| O9 | Probe indistinguishability from client traffic | Project maintainer | Phase 3 |
+| O10 | Who pays for relay bandwidth under uptime-only payouts | Project maintainer | Phase 1 |
+| O11 | Pool directory and stale-hint recovery without a coordinator | Project maintainer | Phase 2 |
+| O12 | Paying from inside a censored network | Project maintainer | Phase 5 |
+| O13 | **Decided:** minimum exit and abuse-handling policy is left to each operator; no mandatory legal-review gate. Liability remains unresolved (A10). | Project maintainer | Phase 0 |
+| O14 | Multi-hop option | Project maintainer | Later |
+| O15 | **Decided:** deterministic CBOR via `minicbor` for Rust signed structures; strict profile and tests required. TON contract messages use TON cell/TL-B/BoC formats. | Project maintainer | Phase 2 |
+| O16 | Validate `n_min` and tune `t`, `k`, `θ`, `m`, seed timing, slot/epoch length and keepalive timers | Project maintainer | Phase 3 |
+| O17 | Unlinkable payment→entitlement credentials | Project maintainer | Later |
+| O18 | TUN mode in v1 or after proxy mode | Project maintainer | Phase 2 |
+| O19 | **DR-1: A or B** (RFC 0002 §6). Undecided; decided by the matched evaluation and rule of RFC 0002 §5, after Phase 2 | Project maintainer | Phase 2 results |
+| O20 | Stream recovery: RM0 (session resume, streams reset) or RM1 (explicit stream state, `T_hold`) for v1 (§6.9) | Project maintainer | Phase 2 |
+| O21 | For B: wire-profile distribution through the manifest, the cost of trial-processing up to two active profiles before authentication, and, for B-2, which protocol is imitated and who maintains it | Project maintainer | Phase 2 |
+| O22 | **Maintainer approved:** retain E1–E3 and the tie-break, with the pre-registered panel/corpus below. The maintainer owns approval before Phase 2. | Project maintainer | Phase 0 |
+
+### 13.1.1 Phase 0 decisions and recommendations
+
+Maintainer choices are recorded below. They do not waive maintainer-led security review of security-critical implementations or implementation validation.
+
+| ID | Recommendation |
+|---|---|
+| O1 | Use TON and native Toncoin for the first pool, accepting price volatility. Keep implementation and all treasury activity on TON testnet until wallet/RPC access, chain time/finality, observer-seed behavior, fees and the complete payout path have been validated for the target market. |
+| O2 | Use TON Core's Multisig V2 (`n` signers, `t` approvals) as the treasury, pinning the upstream code and making no custom changes. Its orders can perform arbitrary actions, so require reviewable order construction and signer confirmation. Use a separate claims contract for funded per-epoch balances, one-time Merkle claims and bond escrow. Enforce one contract-fixed nonce and one root per `(pool_id, epoch)`, a per-root funding cap `C_root`, and no claim expiry. Include individually verifiable approval signatures so equivocation can be proven; do not expose arbitrary withdrawal actions. |
+| O6 | Set the same fixed bond for every member of a pool to `B = 2 × C_root` TON, with `C_root` configured at pool genesis as the maximum amount funded for one root. Since pass prices and sales volumes are pool parameters, there is no justified global TON amount; lock each pool's numeric `C_root` and `B` before member admission. The 2:1 bond-to-root-cap ratio is a simple individual-slash floor, not protection against a colluding quorum. Lock the bond through the member's final challenge window. During the one-epoch (24-hour) window, anyone may submit two valid, individually verifiable signatures from the same member for distinct roots with identical `(pool_id, epoch, nonce)`; the contract slashes the full bond to the pool treasury. The first accepted root remains canonical; proof establishes equivocation, not which root is true. |
+| O13 | Leave minimum exit and abuse-handling policy to each operator; impose no mandatory legal-review gate. The RFC does not claim that operator liability is solved. |
+| O15 | Use RFC 8949 §4.2 deterministic CBOR with `minicbor` for signed Rust structures. Prefer versioned fixed-array layouts with explicit field order; require shortest integer encodings and definite lengths, and disallow floats and tags. Reject trailing data and non-deterministic encodings before signature verification; add golden vectors. If a signed structure uses maps, enforce deterministic key order and reject duplicate keys. TON contract messages use their own cell/TL-B/BoC serialization. |
+| O22 | Retain E1–E3 and the existing eligibility/tie-break rule. Freeze a panel of (1) protocol/handshake fingerprint rules, (2) fixed DPI rules, and (3) a statistical flow classifier using packet direction, size and timing only. Use separate training and held-out captures split by full session, endpoint pair and network condition. Use at least 300 independent tunnel sessions per alternative/workload/condition and at least 299 independent benign controls per workload/condition; 299 controls bound a 0% observed false-positive rate below 1% at one-sided 95% confidence. Set any larger sample size before data collection using a power analysis; report a failing observed rate rather than extending or tuning the held-out sample to pass. |
+| D9 | Retain `k=8`, `θ=5`, `m=3` as the v1 proposal. Validate against measured churn, correlated failures and collusion in Phase 3; do not describe the current binomial model as field evidence. |
 
 ### 13.2 Limits (stated, not solved)
 
@@ -561,11 +583,11 @@ Specified only so the daemon is designed to be packageable; nothing is built now
 | Risk | Likelihood | Impact | Response |
 |---|---|---|---|
 | Transport blocked or classified faster than shipped | High | High | Keep transport and wire-profile replacement independent of pools and payments; A vs B decided by RFC 0002 §5 evidence; plug-in slot (C3) under A |
-| B's new packet protocol has a flaw (nonce reuse, replay, loss-recovery bug) | Medium | High | Under B only: external review (Phase 5); established primitives only (D8); E4 counted in the decision |
+| B's new packet protocol has a flaw (nonce reuse, replay, loss-recovery bug) | Medium | High | Under B only: maintainer-led security review (Phase 5); established primitives only (D8); E4 counted in the decision |
 | Observation gamed by probe-aware members | Medium | High | O8, O9; Phase 3 study |
 | Operator legal exposure deters members (A10) | High | High | O13 |
 | Sybil flood dilutes honest members | Medium | High | §9; admission and economics |
-| Treasury custody bug | Low–Medium | Critical | O2; external review; testnet-only until Phase 5 |
+| Treasury custody bug | Low–Medium | Critical | O2; maintainer-led security review; testnet-only until Phase 5 |
 | Reachable-member shortage | Medium | Medium | D5; Phase 1 data |
 | Dependency immaturity (young TUN/stack crates, unstable iroh features) | Medium | Medium | Spikes; pin versions |
 
@@ -583,5 +605,12 @@ The cited studies and library documentation do not establish that either transpo
 - Xue et al., *Bypassing Tunnels: Leaking VPN Client Traffic by Abusing Routing Tables*, USENIX Security 2023
 - Tailscale, *How NAT traversal works*
 - iroh and iroh-relay documentation and READMEs; pkarr README; ZF FROST README; gotatun README
+- TON, *The Open Network* — https://ton.org/
+- TON Core, *Multisignature Wallet V2* (including Zellic and Trail of Bits audits) — https://github.com/ton-blockchain/multisig-contract-v2
+- TON Core, *Reference TON contracts* (Acton/Tolk Multisig V2.1 status) — https://github.com/ton-blockchain/acton-contracts
+- STON.fi, *tonlib-rs* — https://github.com/ston-fi/tonlib-rs
+- *tonutils* Rust SDK — https://github.com/lapismyt/tonutils-rs
+- `minicbor` documentation — https://docs.rs/minicbor/
+- RFC 8949 §4.2 (deterministic CBOR); TON cell/TL-B/BoC documentation
 - Rust crate and protocol documentation referenced in §10; verify specific versions and APIs when dependencies are selected
-- RFC 9591 (FROST), RFC 8949 §4.2 (deterministic CBOR) [K]
+- RFC 9591 (FROST) [K]
